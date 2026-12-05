@@ -449,7 +449,7 @@
   async function setEditorZoom(zoom) {
     const editor = state.editor;
     if (!editor) return;
-    editor.zoom = Math.max(.5, Math.min(3, Math.round(zoom * 100) / 100));
+    editor.zoom = Math.max(.5, Math.min(5, Math.round(zoom * 100) / 100));
     $('#zoomLabel').textContent = `${Math.round(editor.zoom * 100).toLocaleString('ar-EG')}%`;
     await renderEditorPage({ preserveScroll: true });
   }
