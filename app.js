@@ -479,6 +479,7 @@
           editor.initialGestureZoom = editor.zoom;
           editor.previewZoom = editor.zoom;
           editor.pinchOrigin = null;
+          editor.pinchOffset = { x: 0, y: 0 };
           editor.panTotalX = 0;
           editor.panTotalY = 0;
           const stage = $('#editorStage');
@@ -523,13 +524,17 @@
         if (editor.gestureMode === 'pinch') {
           const ratio = distance / Math.max(editor.initialTouchDistance, 1);
           editor.previewZoom = Math.max(.5, Math.min(3, editor.initialGestureZoom * ratio));
+          editor.pinchOffset = {
+            x: center.x - editor.gestureStartCenter.x,
+            y: center.y - editor.gestureStartCenter.y
+          };
           const pages = $('#editorPages');
           if (!editor.pinchOrigin) {
             const bounds = pages.getBoundingClientRect();
             editor.pinchOrigin = { x: editor.gestureStartCenter.x - bounds.left, y: editor.gestureStartCenter.y - bounds.top };
           }
           pages.style.transformOrigin = `${editor.pinchOrigin.x}px ${editor.pinchOrigin.y}px`;
-          pages.style.transform = `scale(${editor.previewZoom / editor.initialGestureZoom})`;
+          pages.style.transform = `translate3d(${editor.pinchOffset.x}px, ${editor.pinchOffset.y}px, 0) scale(${editor.previewZoom / editor.initialGestureZoom})`;
           $('#zoomLabel').textContent = `${Math.round(editor.previewZoom * 100).toLocaleString('ar-EG')}%`;
         } else if (editor.gestureMode === 'pan') {
           editor.panTotalX += deltaX;
@@ -597,7 +602,11 @@
 
   async function finishPinchZoom() {
     const editor = state.editor;
-    const stage = $('#editorStage');
+    const anchor = editor.zoomAnchor ? {
+      ...editor.zoomAnchor,
+      clientX: editor.zoomAnchor.clientX + (editor.pinchOffset?.x || 0),
+      clientY: editor.zoomAnchor.clientY + (editor.pinchOffset?.y || 0)
+    } : null;
     editor.zoom = editor.previewZoom;
     $('#zoomLabel').textContent = `${Math.round(editor.zoom * 100).toLocaleString('ar-EG')}%`;
     const pages = $('#editorPages');
@@ -606,13 +615,14 @@
     editor.pinchOrigin = null;
     try {
       await renderEditorPage({ preserveScroll: true });
-      const anchorPage = $(`.editor-page[data-page-number="${editor.zoomAnchor?.pageNumber}"]`, $('#editorPages'));
+      const anchorPage = $(`.editor-page[data-page-number="${anchor?.pageNumber}"]`, $('#editorPages'));
       if (anchorPage) await paintEditorPage(Number(anchorPage.dataset.pageNumber), anchorPage);
-      restoreZoomAnchor(editor.zoomAnchor);
+      restoreZoomAnchor(anchor);
     } catch (error) {
       editorStatus(error.message || 'تعذر تحديث مستوى التكبير.', 'error');
     }
     editor.zoomAnchor = null;
+    editor.pinchOffset = null;
   }
 
   function captureZoomAnchor(center, pointerMap) {
