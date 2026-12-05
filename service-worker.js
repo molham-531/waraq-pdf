@@ -5,11 +5,11 @@ const APP_SHELL = [
   './styles.css',
   './app.js',
   './manifest.webmanifest',
-  './icons/waraq-app.svg',
-  './icons/waraq-app-192.png',
-  './icons/waraq-app-512.png',
-  './icons/waraq-app-maskable-512.png',
-  './icons/waraq-app-180.png'
+  './waraq-app.svg',
+  './waraq-app-192.png',
+  './waraq-app-512.png',
+  './waraq-app-maskable-512.png',
+  './waraq-app-180.png'
 ];
 
 self.addEventListener('install', (event) => {
