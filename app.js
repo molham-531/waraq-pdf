@@ -1455,7 +1455,7 @@
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./service-worker.js', { scope: './' }).catch(() => {
+      navigator.serviceWorker.register('./service-worker.js?v=3', { scope: './' }).catch(() => {
         // The editor still runs online when the browser blocks offline storage.
       });
     }, { once: true });

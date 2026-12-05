@@ -1,9 +1,9 @@
-const CACHE_NAME = 'waraaq-pdf-shell-v2';
+const CACHE_NAME = 'waraaq-pdf-shell-v3';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
+  './styles.css?v=20261205-pdf-layout',
+  './app.js?v=20261205-pinch',
   './manifest.webmanifest',
   './waraq-app.svg',
   './waraq-app-192.png',
@@ -32,19 +32,23 @@ self.addEventListener('fetch', (event) => {
   if (requestUrl.origin !== appUrl.origin || !requestUrl.pathname.startsWith(appUrl.pathname)) return;
 
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).then((response) => {
-      const copy = response.clone();
-      caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
-      return response;
-    }).catch(() => caches.match('./index.html')));
+    event.respondWith(caches.open(CACHE_NAME).then(async (cache) => {
+      try {
+        const response = await fetch(request);
+        if (response.ok) await cache.put('./index.html', response.clone());
+        return response;
+      } catch {
+        return (await cache.match('./index.html')) || Response.error();
+      }
+    }));
     return;
   }
 
-  event.respondWith(caches.match(request).then((cached) => cached || fetch(request).then((response) => {
-    if (response.ok) {
-      const copy = response.clone();
-      caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-    }
+  event.respondWith(caches.open(CACHE_NAME).then(async (cache) => {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    const response = await fetch(request);
+    if (response.ok) await cache.put(request, response.clone());
     return response;
-  })));
+  }));
 });
