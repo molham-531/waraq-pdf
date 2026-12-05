@@ -274,7 +274,7 @@
     pages.style.transform = '';
     pages.style.transformOrigin = '';
     pages.innerHTML = '';
-    pages.className = `editor-pages view-${editor.viewMode}`;
+    pages.className = `editor-pages view-${editor.viewMode}${editor.zoom > 1.001 ? ' zoomed' : ''}`;
     if (editor.viewMode === 'continuous') {
       for (let number = 1; number <= editor.pageCount; number += 1) {
         const card = createEditorPageCard(number);
