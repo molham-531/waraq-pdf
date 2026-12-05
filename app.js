@@ -268,53 +268,88 @@
     const stage = $('#editorStage');
     const pages = $('#editorPages');
     if (!editor || !stage || !pages) return;
+    const renderVersion = (editor.renderVersion || 0) + 1;
+    editor.renderVersion = renderVersion;
     const previousScrollTop = stage.scrollTop;
     const previousScrollLeft = stage.scrollLeft;
     if (editor.pageObserver) editor.pageObserver.disconnect();
-    pages.style.transform = '';
-    pages.style.transformOrigin = '';
-    pages.innerHTML = '';
-    pages.className = `editor-pages view-${editor.viewMode}${editor.zoom > 1.001 ? ' zoomed' : ''}`;
-    if (editor.viewMode === 'continuous') {
-      for (let number = 1; number <= editor.pageCount; number += 1) {
-        const card = createEditorPageCard(number);
-        pages.appendChild(card);
-      }
-      if ('IntersectionObserver' in window) {
-        editor.pageObserver = new IntersectionObserver((entries) => {
-          entries.forEach((entry) => {
-            if (!entry.isIntersecting) return;
-            const number = Number(entry.target.dataset.pageNumber);
-            paintEditorPage(number, entry.target).catch((error) => editorStatus(error.message || 'تعذر عرض الصفحة.', 'error'));
-          });
-          updateCurrentContinuousPage();
-        }, { root: stage, rootMargin: '700px 0px', threshold: .01 });
-        $$('.editor-page', pages).forEach((card) => editor.pageObserver.observe(card));
+    pages.classList.add('render-busy');
+    const stagedCards = [];
+    const addStagedCard = (number) => {
+      const card = createEditorPageCard(number);
+      card.classList.add('render-staging');
+      stagedCards.push(card);
+      pages.appendChild(card);
+      return card;
+    };
+
+    try {
+      if (editor.viewMode === 'continuous') {
+        for (let number = 1; number <= editor.pageCount; number += 1) addStagedCard(number);
+        const current = stagedCards.find((card) => Number(card.dataset.pageNumber) === editor.pageNumber);
+        if ('IntersectionObserver' in window) {
+          await paintEditorPage(editor.pageNumber, current);
+        } else {
+          for (const card of stagedCards) await paintEditorPage(Number(card.dataset.pageNumber), card);
+        }
       } else {
-        for (let number = 1; number <= editor.pageCount; number += 1) await paintEditorPage(number, $(`.editor-page[data-page-number="${number}"]`, pages));
+        let numbers = [editor.pageNumber];
+        if (editor.viewMode === 'spread') {
+          const first = Math.floor((editor.pageNumber - 1) / 2) * 2 + 1;
+          numbers = [first];
+          if (first + 1 <= editor.pageCount) numbers.push(first + 1);
+        }
+        for (const number of numbers) {
+          const card = addStagedCard(number);
+          await paintEditorPage(number, card);
+        }
       }
-      await paintEditorPage(editor.pageNumber, $(`.editor-page[data-page-number="${editor.pageNumber}"]`, pages));
-      const current = $(`.editor-page[data-page-number="${editor.pageNumber}"]`, pages);
-      if (preserveScroll) {
-        stage.scrollTop = previousScrollTop;
-        stage.scrollLeft = previousScrollLeft;
-      } else if (current) current.scrollIntoView({ block: 'start' });
-    } else {
-      let numbers = [editor.pageNumber];
-      if (editor.viewMode === 'spread') {
-        const first = Math.floor((editor.pageNumber - 1) / 2) * 2 + 1;
-        numbers = [first];
-        if (first + 1 <= editor.pageCount) numbers.push(first + 1);
+
+      if (state.editor !== editor || editor.renderVersion !== renderVersion) return;
+      $$('.editor-page:not(.render-staging)', pages).forEach((card) => card.remove());
+      stagedCards.forEach((card) => card.classList.remove('render-staging'));
+      pages.className = `editor-pages view-${editor.viewMode}${editor.zoom > 1.001 ? ' zoomed' : ''}`;
+      pages.style.transform = '';
+      pages.style.transformOrigin = '';
+
+      if (editor.viewMode === 'continuous') {
+        if ('IntersectionObserver' in window) {
+          editor.pageObserver = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+              if (!entry.isIntersecting) return;
+              const number = Number(entry.target.dataset.pageNumber);
+              paintEditorPage(number, entry.target).catch((error) => editorStatus(error.message || 'تعذر عرض الصفحة.', 'error'));
+            });
+            updateCurrentContinuousPage();
+          }, { root: stage, rootMargin: '700px 0px', threshold: .01 });
+          stagedCards.forEach((card) => editor.pageObserver.observe(card));
+        }
+        if (preserveScroll) {
+          stage.scrollTop = previousScrollTop;
+          stage.scrollLeft = previousScrollLeft;
+        } else {
+          $(`.editor-page[data-page-number="${editor.pageNumber}"]`, pages)?.scrollIntoView({ block: 'start' });
+        }
+      } else {
+        stage.scrollTop = preserveScroll ? previousScrollTop : 0;
+        stage.scrollLeft = preserveScroll ? previousScrollLeft : 0;
       }
-      for (const number of numbers) {
-        const card = createEditorPageCard(number);
-        pages.appendChild(card);
-        await paintEditorPage(number, card);
+
+      editor.lastStageWidth = stage.clientWidth;
+      editor.lastStageHeight = stage.clientHeight;
+      updateEditorNavigation();
+    } catch (error) {
+      stagedCards.forEach((card) => card.remove());
+      if (state.editor === editor && editor.renderVersion === renderVersion) {
+        pages.classList.remove('render-busy');
+        pages.style.transform = '';
+        pages.style.transformOrigin = '';
       }
-      stage.scrollTop = preserveScroll ? previousScrollTop : 0;
-      stage.scrollLeft = preserveScroll ? previousScrollLeft : 0;
+      throw error;
+    } finally {
+      if (state.editor !== editor || editor.renderVersion !== renderVersion) stagedCards.forEach((card) => card.remove());
+      if (state.editor === editor && editor.renderVersion === renderVersion) pages.classList.remove('render-busy');
     }
-    updateEditorNavigation();
   }
 
   function createEditorPageCard(pageNumber) {
@@ -329,6 +364,7 @@
   async function paintEditorPage(pageNumber, card) {
     const editor = state.editor;
     if (!editor || !card || !card.isConnected || card.dataset.rendered === 'true' || card.dataset.rendered === 'rendering') return;
+    const renderVersion = editor.renderVersion || 0;
     card.dataset.rendered = 'rendering';
     try {
     const page = await editor.jsDocument.getPage(pageNumber);
@@ -374,6 +410,7 @@
     context.fillRect(0, 0, width, height);
     const transform = outputScale === 1 ? null : [outputScale, 0, 0, outputScale, 0, 0];
     await page.render({ canvasContext: context, viewport, transform }).promise;
+    if (state.editor !== editor || editor.renderVersion !== renderVersion) return;
     card.dataset.rendered = 'true';
     editor.viewports.set(pageNumber, { unit: unitViewport, pageRotation: page.rotate || 0, scale, outputScale });
     redrawEditorOverlay(pageNumber, overlay);
@@ -615,9 +652,6 @@
     } : null;
     editor.zoom = editor.previewZoom;
     $('#zoomLabel').textContent = `${Math.round(editor.zoom * 100).toLocaleString('ar-EG')}%`;
-    const pages = $('#editorPages');
-    pages.style.transform = '';
-    pages.style.transformOrigin = '';
     editor.pinchOrigin = null;
     try {
       await renderEditorPage({ preserveScroll: true });
@@ -1021,10 +1055,19 @@
     context.lineWidth = Math.max(1.5, stroke.size * height);
     context.lineCap = 'round';
     context.lineJoin = 'round';
+    const fromX = from.x * width;
+    const fromY = from.y * height;
+    const toX = to.x * width;
+    const toY = to.y * height;
     context.beginPath();
-    context.moveTo(from.x * width, from.y * height);
-    context.lineTo(to.x * width, to.y * height);
-    context.stroke();
+    if (Math.hypot(toX - fromX, toY - fromY) < .5) {
+      context.arc(fromX, fromY, context.lineWidth / 2, 0, Math.PI * 2);
+      context.fill();
+    } else {
+      context.moveTo(fromX, fromY);
+      context.lineTo(toX, toY);
+      context.stroke();
+    }
     context.restore();
   }
 
@@ -1414,6 +1457,12 @@
     if (!state.editor) return;
     window.clearTimeout(editorResizeTimer);
     editorResizeTimer = window.setTimeout(() => {
+      const editor = state.editor;
+      const stage = $('#editorStage');
+      if (!editor || !stage) return;
+      const widthChanged = Math.abs(stage.clientWidth - (editor.lastStageWidth || 0)) > 2;
+      const heightChanged = Math.abs(stage.clientHeight - (editor.lastStageHeight || 0)) > 2;
+      if (!widthChanged && !heightChanged) return;
       if (dockLayout.floating) void placeDock(dockLayout.edge, dockLayout.left, dockLayout.top, false);
       renderEditorPage({ preserveScroll: true }).catch((error) => editorStatus(error.message || 'تعذر تحديث عرض الملف.', 'error'));
     }, 160);
