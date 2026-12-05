@@ -91,9 +91,9 @@
       <div class="workspace-status" id="workspaceStatus" role="status"></div>`;
     $('#fileInput').addEventListener('change', (event) => addFiles(event.target.files));
     $('#dropZone').addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); $('#fileInput').click(); } });
-    $('#dropZone').addEventListener('dragover', (event) => { event.preventDefault(); $('#dropZone'].classList.add('drag-over'); });
+    $('#dropZone').addEventListener('dragover', (event) => { event.preventDefault(); $('#dropZone').classList.add('drag-over'); });
     $('#dropZone').addEventListener('dragleave', () => $('#dropZone').classList.remove('drag-over'));
-    $('#dropZone').addEventListener('drop', (event) => { event.preventDefault(); $('#dropZone'].classList.remove('drag-over'); addFiles(event.dataTransfer.files); });
+    $('#dropZone').addEventListener('drop', (event) => { event.preventDefault(); $('#dropZone').classList.remove('drag-over'); addFiles(event.dataTransfer.files); });
     $('.workspace-close').addEventListener('click', () => { workspace.hidden = true; state.files = []; });
     $('#runTool').addEventListener('click', onRun);
     workspace.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -565,20 +565,8 @@
           else if (Math.hypot(center.x - editor.gestureStartCenter.x, center.y - editor.gestureStartCenter.y) > 8) editor.gestureMode = 'pan';
         }
         if (editor.gestureMode === 'pinch') {
-          const ratio = distance / Math.max(editor.initialTouchDistance, 1);
-          editor.previewZoom = Math.max(.5, Math.min(3, editor.initialGestureZoom * ratio));
-          editor.pinchOffset = {
-            x: center.x - editor.gestureStartCenter.x,
-            y: center.y - editor.gestureStartCenter.y
-          };
-          const pages = $('#editorPages');
-          if (!editor.pinchOrigin) {
-            const bounds = pages.getBoundingClientRect();
-            editor.pinchOrigin = { x: editor.gestureStartCenter.x - bounds.left, y: editor.gestureStartCenter.y - bounds.top };
-          }
-          pages.style.transformOrigin = `${editor.pinchOrigin.x}px ${editor.pinchOrigin.y}px`;
-          pages.style.transform = `translate3d(${editor.pinchOffset.x}px, ${editor.pinchOffset.y}px, 0) scale(${editor.previewZoom / editor.initialGestureZoom})`;
-          $('#zoomLabel').textContent = `${Math.round(editor.previewZoom * 100).toLocaleString('ar-EG')}%`;
+          // تم إيقاف تكبير CSS المؤقت لمنع أي وميض أو اهتزاز بصري
+          editor.previewZoom = editor.zoom;
         } else if (editor.gestureMode === 'pan') {
           editor.panTotalX += deltaX;
           editor.panTotalY += deltaY;
