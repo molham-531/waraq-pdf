@@ -219,5 +219,6 @@ html.pdf-workspace-fullscreen,body.pdf-workspace-fullscreen{overflow:hidden!impo
 .pdf-editor-workspace .editor-pages.view-spread{direction:rtl}
 .pdf-editor-workspace .editor-stage{overflow-anchor:none}
 .pdf-editor-workspace .editor-pages .editor-page{max-width:none;flex-shrink:0}
+.pdf-editor-workspace .editor-pages.view-spread .editor-page{max-width:none}
 .pdf-editor-workspace .editor-pages.zoomed{align-items:flex-start}
 .pdf-editor-workspace .editor-pages.view-spread.zoomed{justify-content:flex-start}
