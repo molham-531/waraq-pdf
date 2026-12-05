@@ -30,8 +30,8 @@ html[data-theme=dark] .install-app:hover{background:#30466f;border-color:#5c76b0
 .editor-nav>button:not(.change-file){width:29px;height:29px;border:1px solid #e4e9ef;background:#fff;color:#60718a;border-radius:7px;font-size:20px;line-height:1;cursor:pointer}
 .editor-nav>button:disabled{opacity:.42;cursor:default}.editor-nav b{color:#40536d;font-weight:600}.editor-nav-spacer{flex:1}
 .change-file{border:0;background:none;color:#5871c9;font-size:10px;cursor:pointer}
-.editor-stage{max-height:75vh;min-height:250px;overflow:auto;background:#edf0f4;border:1px solid #e4e9ef;border-radius:9px;padding:17px;overscroll-behavior:contain;touch-action:none;}
-.editor-page{position:relative;margin:0 auto;background:#fff;box-shadow:0 4px 16px rgba(23,39,62,.15);max-width:100%;overflow:hidden;transform:translateZ(0)}
+.editor-stage{max-height:75vh;min-height:250px;overflow:auto;background:#edf0f4;border:1px solid #e4e9ef;border-radius:9px;padding:17px;overscroll-behavior:contain;touch-action:none}
+.editor-page{position:relative;margin:0 auto;background:#fff;box-shadow:0 4px 16px rgba(23,39,62,.15);max-width:100%;overflow:hidden;transform:translateZ(0);will-change:transform}
 .editor-page canvas{position:absolute;inset:0;display:block;width:100%;height:100%}.editor-page #pdfCanvas{position:relative}.editor-page #inkCanvas{touch-action:none;z-index:2}
 .editor-bottom{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:14px}.editor-bottom .button{font-size:10px;white-space:nowrap}.editor-bottom .privacy-hint{font-size:9px}
 html[data-theme=dark]{--ink:#edf3fc;--ink-soft:#bec9d8;--muted:#9aa9bc;--paper:#101827;--white:#18253a;--line:#2a384c;color-scheme:dark}
@@ -59,101 +59,10 @@ html[data-theme=dark] .hero-desc,html[data-theme=dark] .hero-benefits,html[data-
 html[data-theme=dark] .quick-label,html[data-theme=dark] .quick-tool{color:#b0bdce}html[data-theme=dark] .privacy-band{background:#0d1726}html[data-theme=dark] .step-number{color:#344359}
 html[data-theme=dark] .step-upload{background:#25365d}html[data-theme=dark] .step-edit{background:#403522}html[data-theme=dark] .step-download{background:#1e3d34}html[data-theme=dark] .step-doodle{color:#263348}
 html[data-theme=dark] .faq-list summary span{color:#a0aec0}html[data-theme=dark] .faq-list details p{color:#aab6c5}html[data-theme=dark] .closing-cta{background:#2d4dbd}
-@media(max-width:680px){.theme-toggle{width:30px;height:30px}.header-actions{gap:9px}.drawing-toolbar{align-items:flex-start;flex-direction:column}.drawing-tools{width:100%;justify-content:space-between}.draw-tool{flex:1;justify-content:center;padding:0 7px}.draw-options{width:100%;gap:8px}.draw-options input[type=range]{flex:1;min-width:60px}.draw-options label{font-size:8px}.draw-action{padding:0 7px}.draw-action span{display:none}.editor-nav{gap:6px}.editor-nav-spacer{flex:1}.editor-stage{padding:10px;min-height:200px}.editor-bottom{align-items:stretch;flex-direction:column}.editor-bottom .button{width:100%}}
-.workspace[hidden],.empty-search[hidden]{display:none!important}
-html[data-theme=dark] .main-nav{background:#152238}
-html[data-theme=dark] .announcement{background:#0b1422}
-html[data-theme=dark] .tool-search input::placeholder{color:#8190a4}
-html[data-theme=dark] .file-badge{background:#49313a;color:#ffb4a8}
-html[data-theme=dark] .option-field label,html[data-theme=dark] .draw-options label{color:#aab7c7}
-html[data-theme=dark] .workspace-title h3{color:#edf3fc}
-html[data-theme=dark] .empty-search{color:#aab7c7}
-.editor-head-actions{display:flex;align-items:center;gap:9px}
-.fullscreen-button{height:32px;border:1px solid #e2e8ef;background:#fff;border-radius:7px;color:#5d6f85;padding:0 10px;display:flex;align-items:center;gap:7px;font-size:10px;cursor:pointer}
-.fullscreen-button:hover{border-color:#bdcaf4;color:var(--blue)}
-.fullscreen-button span{font-size:16px}
-.editor-pages{min-height:100%;display:flex;flex-direction:column;align-items:center;gap:24px;will-change:transform;backface-visibility:hidden;transform-style:preserve-3d;touch-action:none;}
-.editor-pages.view-continuous .editor-page{width:min(100%,880px);flex-shrink:0}
-.editor-pages.view-spread{flex-direction:row;align-items:flex-start;justify-content:center;gap:14px;min-width:max-content}
-.editor-pages.view-spread .editor-page{flex-shrink:0}
-.editor-page.page-loading{position:relative;background:#fff;box-shadow:0 4px 16px rgba(23,39,62,.1);overflow:hidden}
-.page-number-tag{position:absolute;z-index:4;top:7px;right:8px;padding:2px 7px;border-radius:5px;background:rgba(24,39,60,.72);color:#fff;font-size:9px;line-height:1.6;pointer-events:none}
-.view-switch{display:flex;align-items:center;padding:2px;border:1px solid #e4e9ef;border-radius:8px;background:#f5f7fa;gap:2px}
-.view-choice{border:0;background:transparent;border-radius:6px;color:#7e8b9a;padding:5px 8px;font-size:9px;white-space:nowrap;cursor:pointer}
-.view-choice.active{background:#fff;color:#3b58c4;box-shadow:0 1px 4px rgba(23,39,62,.12);font-weight:600}
-#workspace:fullscreen,#workspace.editor-fullscreen{position:fixed;inset:0;z-index:100;width:100vw;height:100vh;height:100dvh;max-width:none;margin:0;border-radius:0;overflow:hidden;display:flex;flex-direction:column;padding:12px;background:#f7f8fa}
-#workspace:fullscreen .workspace-head,#workspace.editor-fullscreen .workspace-head{flex-shrink:0;margin-bottom:10px;padding-bottom:10px}
-#workspace:fullscreen .drawing-toolbar,#workspace.editor-fullscreen .drawing-toolbar{flex-shrink:0;padding-bottom:10px}
-#workspace:fullscreen .editor-nav,#workspace.editor-fullscreen .editor-nav{flex-shrink:0;padding:8px 0}
-#workspace:fullscreen .editor-stage,#workspace.editor-fullscreen .editor-stage{flex:1;min-height:0;max-height:none}
-#workspace:fullscreen .editor-bottom,#workspace.editor-fullscreen .editor-bottom{flex-shrink:0;padding-top:9px}
-#workspace:fullscreen .workspace-status,#workspace.editor-fullscreen .workspace-status{flex-shrink:0;margin-top:5px}
-#workspace:fullscreen::backdrop{background:#f7f8fa}
-html[data-theme=dark] .fullscreen-button{background:#202e43;border-color:#35445a;color:#d5dfec}
-html[data-theme=dark] .view-switch{background:#202e43;border-color:#35445a}
-html[data-theme=dark] .view-choice{color:#aab7c7}
-html[data-theme=dark] .view-choice.active{background:#32456a;color:#d3dcff}
-html[data-theme=dark] #workspace:fullscreen,html[data-theme=dark] #workspace.editor-fullscreen{background:#101827}
-html[data-theme=dark] #workspace:fullscreen::backdrop{background:#101827}
-@media(max-width:680px){.editor-head-actions{gap:6px}.fullscreen-button{height:30px;padding:0 8px;font-size:9px}.editor-nav{flex-wrap:wrap}.view-switch{order:5;width:100%;justify-content:center}.view-choice{flex:1}.change-file{margin-right:auto}.editor-pages.view-spread{justify-content:flex-start}.editor-pages.view-spread .editor-page{max-width:calc(50vw - 32px)}#workspace:fullscreen,#workspace.editor-fullscreen{padding:8px}.editor-page .page-number-tag{top:4px;right:4px;font-size:8px;padding:1px 5px}}
-.pdf-editor-workspace{position:relative;display:flex;flex-direction:column;gap:0;padding:13px;overflow:hidden}
-.editor-dock{direction:ltr;position:relative;z-index:5;display:flex;align-items:center;gap:6px;width:max-content;max-width:100%;min-height:48px;margin:0 auto 11px;padding:6px 8px;border:1px solid rgba(218,225,234,.9);border-radius:14px;background:rgba(255,255,255,.9);box-shadow:0 8px 24px rgba(24,40,63,.11),inset 0 1px 0 rgba(255,255,255,.9);backdrop-filter:blur(22px);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
-.editor-dock::-webkit-scrollbar{display:none}
-.dock-group{display:flex;align-items:center;justify-content:center;gap:3px;flex-shrink:0}
-.dock-window{gap:7px;padding:0 3px}
-.dock-close{height:14px;width:14px;border:0;border-radius:50%;background:#ff6058;color:transparent;padding:0;cursor:pointer;position:relative;box-shadow:inset 0 0 0 1px rgba(104,25,20,.15)}
-.dock-close:hover{color:#69201b}.dock-close:hover:after{content:'×';position:absolute;inset:-2px 0 0;font:12px/14px Arial,sans-serif}
-.dock-button{height:31px;min-width:31px;border:0;border-radius:8px;background:transparent;color:#596a80;padding:0 7px;display:inline-grid;place-items:center;font-size:17px;line-height:1;cursor:pointer;transition:background .15s,color .15s}
-.dock-button:hover{background:#eef2f8;color:#3158cf}
-.dock-button:disabled{opacity:.38;cursor:default}
-.dock-button.draw-tool{font-size:16px}
-.dock-button.draw-tool.active{background:#e7edff;color:#385bd0;box-shadow:inset 0 0 0 1px #d6dfff}
-.dock-button.draw-tool[data-mode=highlighter].active{background:#fff2c8;color:#9a7722;box-shadow:inset 0 0 0 1px #f5e3a7}
-.dock-button.draw-tool[data-mode=eraser].active{background:#ffebeb;color:#c15b56;box-shadow:inset 0 0 0 1px #f4d4d2}
-.dock-divider{display:block;flex-shrink:0;width:1px;height:22px;background:#e2e7ee;margin:0 2px}
-.dock-options{gap:5px;padding:0 2px}
-.dock-options input[type=color]{height:25px;width:25px;padding:2px;border:1px solid #dfe5ed;border-radius:7px;background:#fff;cursor:pointer}
-.dock-options input[type=range]{width:53px;height:18px;margin:0;accent-color:#4264d9;cursor:pointer}
-.zoom-controls{gap:2px}
-.zoom-label{min-width:39px;text-align:center;color:#758399;font-size:9px;font-variant-numeric:tabular-nums}
-.zoom-fit{font-size:18px}
-.dock-pages{gap:1px}
-.page-counter{min-width:42px;display:flex;align-items:center;justify-content:center;gap:4px;color:#66768c;font-size:9px;font-variant-numeric:tabular-nums}
-.page-counter b{color:#34465e;font-weight:600}
-.page-counter span{color:#aab4c0}
-.view-switch{gap:1px;padding:2px;border:1px solid #e6eaf0;border-radius:9px;background:#f3f5f8}
-.view-choice{height:27px;min-width:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:#8190a3;font-size:13px;cursor:pointer}
-.view-choice:hover{color:#405fc7;background:#e8edfb}
-.view-choice.active{background:#fff;color:#3657c5;box-shadow:0 1px 4px rgba(29,44,67,.12)}
-.dock-save{height:31px;display:flex;align-items:center;gap:5px;padding:0 10px;border:0;border-radius:8px;background:#365bd2;color:#fff;font-size:10px;cursor:pointer;white-space:nowrap}
-.dock-save:hover{background:#294bb9}.dock-save span{font-size:17px}.dock-save b{font-size:9px;font-weight:600}
-#fullscreenEditor{font-size:18px}
-.pdf-editor-workspace .editor-stage{flex:1;max-height:75vh;min-height:320px;background:#e9edf3;border-color:#e1e6ec}
-.pdf-editor-workspace .editor-pages{min-height:100%;padding:3px 0}
-.pdf-editor-workspace .editor-page{overflow:hidden}
-.pdf-editor-workspace .editor-page .pdf-canvas{position:absolute;inset:0;z-index:1}
-.pdf-editor-workspace .editor-page .ink-canvas{position:absolute;inset:0;z-index:2;touch-action:none;cursor:crosshair}
-.pdf-editor-workspace .editor-page.page-loading{width:min(100%,880px);margin:0 auto}
-.pdf-editor-workspace .editor-pages.view-spread .editor-page{max-width:calc((100vw - 170px)/2)}
-.pdf-editor-workspace>.workspace-status.visible{position:fixed;z-index:120;left:50%;bottom:18px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);box-shadow:0 8px 26px rgba(17,31,50,.2);border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:9px 14px}
-#workspace:fullscreen,#workspace.editor-fullscreen{padding:5px;background:#101827;border:0}
-#workspace:fullscreen .editor-dock,#workspace.editor-fullscreen .editor-dock{flex-shrink:0;margin:5px auto 8px;background:rgba(244,247,252,.94);box-shadow:0 9px 32px rgba(0,0,0,.25);min-height:44px}
-#workspace:fullscreen .editor-stage,#workspace.editor-fullscreen .editor-stage{flex:1;min-height:0;max-height:none;padding:12px;background:#101827;border:0;border-radius:0}
-#workspace:fullscreen .editor-pages,#workspace.editor-fullscreen .editor-pages{padding:2px 0}
-html[data-theme=dark] .editor-dock{background:rgba(27,39,58,.93);border-color:#3a4960;box-shadow:0 8px 25px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.06)}
-html[data-theme=dark] .dock-button{color:#bdc9d9}html[data-theme=dark] .dock-button:hover{background:#2b3b55;color:#d5ddff}
-html[data-theme=dark] .dock-button.draw-tool.active{background:#314573;color:#d5ddff;box-shadow:inset 0 0 0 1px #485f94}
-html[data-theme=dark] .dock-button.draw-tool[data-mode=highlighter].active{background:#574a2d;color:#ffdf8d;box-shadow:inset 0 0 0 1px #78683f}
-html[data-theme=dark] .dock-button.draw-tool[data-mode=eraser].active{background:#54373b;color:#ffc5c3;box-shadow:inset 0 0 0 1px #774d52}
-html[data-theme=dark] .dock-divider{background:#3d4b60}html[data-theme=dark] .dock-options input[type=color]{background:#27364d;border-color:#43536a}
-html[data-theme=dark] .zoom-label,html[data-theme=dark] .page-counter{color:#a5b3c6}html[data-theme=dark] .page-counter b{color:#e2e9f2}html[data-theme=dark] .page-counter span{color:#738197}
-html[data-theme=dark] .view-switch{background:#202e43;border-color:#394960}html[data-theme=dark] .view-choice{color:#9eacc0}html[data-theme=dark] .view-choice.active{background:#354866;color:#e1e8ff}
-html[data-theme=dark] .dock-save{background:#4367d9;color:#fff}html[data-theme=dark] .pdf-editor-workspace .editor-stage,html[data-theme=dark] #workspace:fullscreen .editor-stage,html[data-theme=dark] #workspace.editor-fullscreen .editor-stage{background:#101827}
-html[data-theme=dark] #workspace:fullscreen,html[data-theme=dark] #workspace.editor-fullscreen{background:#101827}
-@media(max-width:680px){.pdf-editor-workspace{padding:8px}.editor-dock{width:100%;justify-content:flex-start;min-height:43px;margin-bottom:8px;padding:5px 6px;border-radius:12px;gap:4px}.dock-button{height:29px;min-width:29px;padding:0 6px}.dock-options input[type=range]{width:39px}.dock-options input[type=color]{width:23px;height:23px}.dock-divider{height:19px;margin:0 1px}.view-switch{gap:0}.view-choice{height:25px;min-width:25px;padding:0 4px}.dock-save{height:29px;padding:0 8px}.dock-save b{display:none}.pdf-editor-workspace .editor-stage{min-height:270px}.pdf-editor-workspace .editor-pages.view-spread .editor-page{max-width:calc((100vw - 78px)/2)}#workspace:fullscreen .editor-dock,#workspace.editor-fullscreen .editor-dock{width:100%;margin:3px auto 6px}#workspace:fullscreen .editor-stage,#workspace.editor-fullscreen .editor-stage{padding:5px}}
+html[data-theme=dark] .editor-page { background: #18253a; }
+@media(max-width:680px){.editor-dock{flex-wrap:wrap;justify-content:center;overflow:visible;row-gap:2px;column-gap:3px;padding:4px 5px}.dock-window{order:0}.dock-tools{order:1}.dock-options{order:2}.dock-mark-actions{order:3}.zoom-controls{order:4}.dock-pages{order:5}.view-switch{order:6}.dock-end{order:7}.dock-divider{display:none}.dock-button{height:25px;min-width:25px;padding:0 4px}.dock-button.draw-tool{font-size:14px}.dock-close{width:12px;height:12px}.dock-options input[type=color]{width:20px;height:20px}.dock-options input[type=range]{width:31px}.zoom-controls{gap:0}.zoom-label{min-width:29px;font-size:8px}.zoom-fit{display:none}.page-counter{min-width:34px;font-size:8px}.view-switch{padding:1px}.view-choice{height:23px;min-width:22px;font-size:11px;padding:0 3px}.dock-save{height:25px;padding:0 6px}.pdf-editor-workspace .editor-stage{min-height:270px}.pdf-editor-workspace .editor-pages.view-spread .editor-page{max-width:calc((100vw - 78px)/2)}#workspace:fullscreen .editor-dock,#workspace.editor-fullscreen .editor-dock{width:100%;margin:3px auto 6px}#workspace:fullscreen .editor-stage,#workspace.editor-fullscreen .editor-stage{padding:5px}}
 .pdf-editor-workspace .editor-stage{height:70vh}
 .pdf-editor-workspace .editor-page .ink-canvas{touch-action:none}
-@media(max-width:680px){.editor-dock{flex-wrap:wrap;justify-content:center;overflow:visible;row-gap:2px;column-gap:3px;padding:4px 5px}.dock-window{order:0}.dock-tools{order:1}.dock-options{order:2}.dock-mark-actions{order:3}.zoom-controls{order:4}.dock-pages{order:5}.view-switch{order:6}.dock-end{order:7}.dock-divider{display:none}.dock-button{height:25px;min-width:25px;padding:0 4px}.dock-button.draw-tool{font-size:14px}.dock-close{width:12px;height:12px}.dock-options input[type=color]{width:20px;height:20px}.dock-options input[type=range]{width:31px}.zoom-controls{gap:0}.zoom-label{min-width:29px;font-size:8px}.zoom-fit{display:none}.page-counter{min-width:34px;font-size:8px}.view-switch{padding:1px}.view-choice{height:23px;min-width:22px;font-size:11px;padding:0 3px}.dock-save{height:25px;padding:0 6px}.pdf-editor-workspace .editor-stage{height:65vh;min-height:250px}}
 @media(max-width:900px){.editor-dock{width:100%;max-width:100%;flex-wrap:wrap;justify-content:center;overflow:visible;row-gap:3px;column-gap:4px}.dock-window{order:0}.dock-tools{order:1}.dock-options{order:2}.dock-mark-actions{order:3}.zoom-controls{order:4}.dock-pages{order:5}.view-switch{order:6}.dock-end{order:7}.dock-divider{display:none}}
 :root{--editor-stage-bg:#e6eaf0;--editor-dock-bg:rgba(250,252,255,.96);--editor-dock-border:#cbd4df;--editor-dock-fg:#35465c}
 html[data-theme=dark]{--editor-stage-bg:#0c1421;--editor-dock-bg:rgba(27,39,57,.97);--editor-dock-border:#52617a;--editor-dock-fg:#eef4ff}

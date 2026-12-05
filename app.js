@@ -91,9 +91,9 @@
       <div class="workspace-status" id="workspaceStatus" role="status"></div>`;
     $('#fileInput').addEventListener('change', (event) => addFiles(event.target.files));
     $('#dropZone').addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); $('#fileInput').click(); } });
-    $('#dropZone').addEventListener('dragover', (event) => { event.preventDefault(); $('#dropZone').classList.add('drag-over'); });
+    $('#dropZone').addEventListener('dragover', (event) => { event.preventDefault(); $('#dropZone'].classList.add('drag-over'); });
     $('#dropZone').addEventListener('dragleave', () => $('#dropZone').classList.remove('drag-over'));
-    $('#dropZone').addEventListener('drop', (event) => { event.preventDefault(); $('#dropZone').classList.remove('drag-over'); addFiles(event.dataTransfer.files); });
+    $('#dropZone').addEventListener('drop', (event) => { event.preventDefault(); $('#dropZone'].classList.remove('drag-over'); addFiles(event.dataTransfer.files); });
     $('.workspace-close').addEventListener('click', () => { workspace.hidden = true; state.files = []; });
     $('#runTool').addEventListener('click', onRun);
     workspace.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -406,7 +406,7 @@
     base.height = overlay.height = height;
     overlay.dataset.outputScale = String(outputScale);
     const context = base.getContext('2d', { alpha: false });
-    context.fillStyle = '#ffffff';
+    context.fillStyle = document.documentElement.dataset.theme === 'dark' ? '#18253a' : '#ffffff';
     context.fillRect(0, 0, width, height);
     const transform = outputScale === 1 ? null : [outputScale, 0, 0, outputScale, 0, 0];
     await page.render({ canvasContext: context, viewport, transform }).promise;
@@ -653,6 +653,7 @@
     editor.zoom = editor.previewZoom;
     $('#zoomLabel').textContent = `${Math.round(editor.zoom * 100).toLocaleString('ar-EG')}%`;
     editor.pinchOrigin = null;
+    const pages = $('#editorPages');
     try {
       await renderEditorPage({ preserveScroll: true });
       const anchorPage = $(`.editor-page[data-page-number="${anchor?.pageNumber}"]`, $('#editorPages'));
@@ -660,6 +661,11 @@
       restoreZoomAnchor(anchor);
     } catch (error) {
       editorStatus(error.message || 'تعذر تحديث مستوى التكبير.', 'error');
+    } finally {
+      if (pages) {
+        pages.style.transform = '';
+        pages.style.transformOrigin = '';
+      }
     }
     editor.zoomAnchor = null;
     editor.pinchOffset = null;
