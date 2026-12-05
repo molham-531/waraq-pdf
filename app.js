@@ -342,9 +342,15 @@
     const availableWidth = Math.max(160, stage.clientWidth - paddingX - gap);
     const maxWidth = editor.viewMode === 'spread' ? Math.max(130, availableWidth / 2) : availableWidth;
     const availableHeight = Math.max(180, stage.clientHeight - paddingY - (isFullscreen ? 0 : 34));
-    const fitScale = editor.viewMode === 'continuous'
-      ? Math.min(2.1, maxWidth / unitViewport.width)
-      : Math.min(2.1, maxWidth / unitViewport.width, availableHeight / unitViewport.height);
+    const pageAspect = unitViewport.width / unitViewport.height;
+    const availableAspect = maxWidth / availableHeight;
+    const widthFit = editor.viewMode === 'continuous'
+      || (window.innerWidth <= 1366 && availableAspect > pageAspect * 1.25);
+    const fitScale = Math.min(
+      2.1,
+      maxWidth / unitViewport.width,
+      widthFit ? Infinity : availableHeight / unitViewport.height
+    );
     const scale = fitScale * editor.zoom;
     const viewport = page.getViewport({ scale });
     const cssWidth = Math.ceil(viewport.width);

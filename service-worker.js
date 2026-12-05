@@ -1,9 +1,9 @@
-const CACHE_NAME = 'waraaq-pdf-shell-v3';
+const CACHE_NAME = 'waraaq-pdf-shell-v4';
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css?v=20261205-pdf-layout',
-  './app.js?v=20261205-pinch',
+  './app.js?v=20261205-responsive',
   './manifest.webmanifest',
   './waraq-app.svg',
   './waraq-app-192.png',
