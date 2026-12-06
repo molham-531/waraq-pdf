@@ -1,113 +1,251 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f8fa">
-  <meta name="description" content="أدوات PDF مجانية وسهلة. ادمج ملفاتك، قسّمها، اضغطها، أضف توقيعك والمزيد — مباشرة من جهازك.">
-  <meta name="application-name" content="ورّاق PDF">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="ورّاق PDF">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" type="image/svg+xml" href="./waraq-app.svg">
-  <link rel="apple-touch-icon" href="./waraq-app-180.png">
-  <title>ورّاق — كل أدوات PDF في مكان واحد</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261205-pdf-layout">
-</head>
-<body>
-  <div class="announcement"><span class="announcement-dot"></span>كل أدواتك مجانًا · ملفاتك لا تغادر جهازك</div>
-  <header class="site-header">
-    <a class="brand" href="#home" aria-label="ورّاق، الرئيسية">
-      <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 4h9l6 6v16a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M18 4v7h7M11 17h10M11 21h10"/></svg></span>
-      <span class="brand-name">ورّاق<span class="brand-dot">.</span></span>
-    </a>
-    <nav class="main-nav" aria-label="القائمة الرئيسية">
-      <a href="#tools">الأدوات</a><a href="#how">كيف يعمل؟</a><a href="#faq">الأسئلة الشائعة</a>
-    </nav>
-    <div class="header-actions"><button class="install-app" id="installAppButton" type="button" aria-label="تثبيت تطبيق ورّاق PDF" title="تثبيت التطبيق"><span aria-hidden="true">↓</span><b>تثبيت التطبيق</b></button><button class="theme-toggle" type="button" aria-label="التبديل إلى الوضع الداكن" title="تغيير المظهر"><span class="theme-glyph">☾</span></button><span class="free-pill"><span>✦</span> مجاني دائمًا</span><a class="header-cta" href="#tools">جرّب الآن <span>←</span></a></div>
-    <button class="menu-toggle" aria-label="فتح القائمة" aria-expanded="false"><span></span><span></span></button>
-  </header>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f4f7fb" />
+    <meta name="description" content="مساحة عربية مستقلة لقراءة ملفات PDF وتنظيمها." />
+    <title>ورقة — مساحة PDF</title>
+    <link rel="icon" type="image/png" href="./acrobat-reference.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="القائمة الرئيسية">
+        <a class="brand" href="#home" aria-label="ورقة، الصفحة الرئيسية">
+          <img src="./acrobat-reference.png" alt="أيقونة PDF مرجعية" />
+          <span class="brand-copy"><strong>ورقة</strong><small>مساحة PDF</small></span>
+        </a>
 
-  <main id="home">
-    <section class="hero section-wrap">
-      <div class="hero-copy">
-        <div class="eyebrow"><span class="eyebrow-icon">✳</span> مساحة عمل PDF متكاملة</div>
-        <h1>كل أدوات PDF،<br><span>في مكان واحد.</span></h1>
-        <p class="hero-desc">رتّب ملفاتك، عدّلها وشاركها بسهولة. كل اللي تحتاجه لإنجاز شغلك، من غير تعقيد ولا اشتراك.</p>
-        <div class="hero-actions"><a class="button button-primary" href="#tools">اكتشف الأدوات <span>←</span></a><div class="trust-note"><span class="avatar-stack"><i>م</i><i>س</i><i>ع</i></span><span>مصمم ليكون بسيطًا للجميع</span></div></div>
-        <div class="hero-benefits"><span><b>✓</b> بدون تسجيل</span><span><b>✓</b> خصوصيتك أولًا</span><span><b>✓</b> يعمل من المتصفح</span></div>
+        <button class="primary-button sidebar-upload" id="sidebar-open" type="button">
+          <span class="button-icon" aria-hidden="true">＋</span> افتح ملفًا
+        </button>
+
+        <div class="nav-label">مساحتك</div>
+        <nav class="side-nav">
+          <button class="nav-item is-active" data-view="home" type="button">
+            <span class="nav-icon" aria-hidden="true">⌂</span> الرئيسية
+          </button>
+          <button class="nav-item" data-view="tools" type="button">
+            <span class="nav-icon" aria-hidden="true">▦</span> أدوات PDF
+          </button>
+          <button class="nav-item" data-view="recent" type="button">
+            <span class="nav-icon" aria-hidden="true">◷</span> الملفات الأخيرة
+          </button>
+        </nav>
+
+        <div class="sidebar-divider"></div>
+        <div class="sidebar-note">
+          <span class="note-mark" aria-hidden="true">✳</span>
+          <strong>ملفاتك على جهازك</strong>
+          <p>تتم المعالجة داخل المتصفح. لا نرفع مستنداتك إلى خادم.</p>
+        </div>
+
+        <div class="sidebar-bottom">
+          <span class="online-dot" aria-hidden="true"></span>
+          <span>مشروع مستقل لأدوات PDF</span>
+        </div>
+      </aside>
+
+      <div class="main-column">
+        <header class="topbar">
+          <div class="breadcrumb"><span>مساحتك</span><span class="crumb-separator">/</span><strong id="breadcrumb-current">الرئيسية</strong></div>
+          <div class="topbar-actions">
+            <span class="privacy-chip"><span aria-hidden="true">◈</span> معالجة محلية</span>
+            <button class="icon-button theme-toggle" id="theme-toggle" type="button" aria-label="التبديل إلى الوضع الداكن" title="الوضع الداكن">☾</button>
+            <button class="avatar-button" id="top-open" type="button" aria-label="فتح ملف PDF">م</button>
+          </div>
+        </header>
+
+        <main>
+          <section id="dashboard-view" class="dashboard-view">
+            <div class="welcome-row">
+              <div>
+                <p class="eyebrow"><span class="eyebrow-dot"></span> صباح المذاكرة</p>
+                <h1>ملفاتك، <span>مرتّبة.</span></h1>
+                <p class="welcome-copy">افتح ملف PDF، راجعه، وأنجز الخطوة التالية من مكان واحد.</p>
+              </div>
+              <div class="date-card"><span class="date-icon" aria-hidden="true">▤</span><span><strong>مساحة شخصية</strong><small>جاهزة لملفاتك الدراسية</small></span></div>
+            </div>
+
+            <section class="hero-card" id="drop-zone" aria-label="افتح ملف PDF">
+              <div class="hero-copy">
+                <span class="hero-kicker">مساحة قراءة هادئة</span>
+                <h2>ابدأ من ورقتك التالية</h2>
+                <p>اقرأ صفحاتك، كبّر التفاصيل، وابحث عن كلمة داخل الملف.</p>
+                <div class="hero-actions">
+                  <button class="hero-button" id="hero-open" type="button"><span aria-hidden="true">↑</span> اختر ملف PDF</button>
+                  <span class="hero-hint">أو اسحب ملفًا وأفلته هنا</span>
+                </div>
+              </div>
+              <div class="hero-art" aria-hidden="true">
+                <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+                <div class="paper-back"></div>
+                <div class="paper-front">
+                  <div class="paper-topline"><i></i><i></i><i></i></div>
+                  <div class="paper-title-line"></div><div class="paper-line long"></div><div class="paper-line"></div><div class="paper-line short"></div>
+                  <div class="paper-equation">∑ x² + y²</div>
+                  <div class="paper-line long lower"></div><div class="paper-line"></div>
+                </div>
+                <div class="floating-tag tag-page">صفحة <b>١٢</b></div>
+                <div class="floating-tag tag-zoom">＋ <b>١٠٠٪</b></div>
+              </div>
+            </section>
+
+            <div class="section-heading">
+              <div><p class="eyebrow muted-eyebrow">كل ما تحتاجه</p><h2>أدوات سريعة</h2></div>
+              <button class="text-button" data-view="tools" type="button">عرض الأدوات <span aria-hidden="true">←</span></button>
+            </div>
+            <section class="tools-grid" id="tools-grid" aria-label="أدوات PDF">
+              <button class="tool-card" data-tool="open" type="button">
+                <span class="tool-icon icon-blue" aria-hidden="true">▧</span><span class="tool-card-copy"><strong>قراءة PDF</strong><small>افتح الملف وتنقّل بين صفحاته</small></span><span class="tool-arrow" aria-hidden="true">←</span>
+              </button>
+              <button class="tool-card" data-tool="merge" type="button">
+                <span class="tool-icon icon-violet" aria-hidden="true">⊞</span><span class="tool-card-copy"><strong>دمج ملفات</strong><small>اجمع ملفات PDF في مستند واحد</small></span><span class="tool-arrow" aria-hidden="true">←</span>
+              </button>
+              <button class="tool-card" data-tool="images" type="button">
+                <span class="tool-icon icon-orange" aria-hidden="true">▣</span><span class="tool-card-copy"><strong>صور إلى PDF</strong><small>حوّل صور JPG وPNG إلى صفحات</small></span><span class="tool-arrow" aria-hidden="true">←</span>
+              </button>
+              <button class="tool-card" data-tool="sign" type="button">
+                <span class="tool-icon icon-green" aria-hidden="true">〰</span><span class="tool-card-copy"><strong>إضافة توقيع</strong><small>ارسم توقيعك على الصفحة الحالية</small></span><span class="tool-arrow" aria-hidden="true">←</span>
+              </button>
+              <button class="tool-card" data-tool="note" type="button">
+                <span class="tool-icon icon-pink" aria-hidden="true">▤</span><span class="tool-card-copy"><strong>إضافة ملاحظة</strong><small>أضف نصًا عربيًا إلى صفحة PDF</small></span><span class="tool-arrow" aria-hidden="true">←</span>
+              </button>
+              <button class="tool-card" data-tool="extract" type="button">
+                <span class="tool-icon icon-teal" aria-hidden="true">⇱</span><span class="tool-card-copy"><strong>حفظ صفحة</strong><small>نزّل الصفحة الحالية كملف مستقل</small></span><span class="tool-arrow" aria-hidden="true">←</span>
+              </button>
+            </section>
+
+            <section class="recent-section" id="recent-section">
+              <div class="section-heading compact-heading">
+                <div><p class="eyebrow muted-eyebrow">تابع من حيث توقفت</p><h2>الملفات الأخيرة</h2></div>
+                <button class="text-button" data-view="recent" type="button">الكل <span aria-hidden="true">←</span></button>
+              </div>
+              <div class="recent-list" id="recent-list"></div>
+            </section>
+
+            <footer class="page-footer">ورقة مساحة مستقلة لقراءة PDF. لا تتبع Adobe ولا تمثلها.</footer>
+          </section>
+
+          <section id="reader-view" class="reader-view" hidden>
+            <div class="reader-heading">
+              <div class="document-ident">
+                <span class="file-badge" aria-hidden="true">PDF</span>
+                <div class="doc-title-wrap"><h1 id="document-name">ملف PDF</h1><small id="document-size">—</small></div>
+              </div>
+              <div class="reader-heading-actions">
+                <button class="outline-button" id="save-page" type="button"><span aria-hidden="true">⇱</span> حفظ الصفحة</button>
+                <button class="outline-button" id="save-annotations" type="button" disabled><span aria-hidden="true">✓</span> حفظ التعديلات</button>
+                <button class="primary-button small-primary" id="download-pdf" type="button"><span aria-hidden="true">↓</span> تنزيل PDF</button>
+              </div>
+            </div>
+            <div class="reader-toolbar" role="toolbar" aria-label="أدوات قراءة PDF">
+              <div class="toolbar-group page-controls">
+                <button class="icon-button" id="prev-page" type="button" aria-label="الصفحة السابقة" title="الصفحة السابقة">‹</button>
+                <label class="page-input-wrap"><span class="sr-only">رقم الصفحة</span><input id="page-number" type="number" min="1" value="1" /></label>
+                <span class="page-of">من <b id="page-total">0</b></span>
+                <button class="icon-button" id="next-page" type="button" aria-label="الصفحة التالية" title="الصفحة التالية">›</button>
+              </div>
+              <span class="toolbar-divider"></span>
+              <div class="toolbar-group zoom-controls">
+                <button class="icon-button" id="zoom-out" type="button" aria-label="تصغير" title="تصغير">−</button>
+                <button class="zoom-label" id="zoom-value" type="button" title="ملاءمة الصفحة">100%</button>
+                <button class="icon-button" id="zoom-in" type="button" aria-label="تكبير" title="تكبير">＋</button>
+                <button class="icon-button subtle-icon" id="rotate-page" type="button" aria-label="تدوير العرض" title="تدوير العرض">↻</button>
+              </div>
+              <span class="toolbar-divider tool-divider-late"></span>
+              <div class="toolbar-group annotation-controls">
+                <button class="tool-action" id="draw-tool" type="button" aria-pressed="false" title="ارسم على الصفحة"><span aria-hidden="true">✎</span> رسم</button>
+                <button class="tool-action" id="highlight-tool" type="button" aria-pressed="false" title="ميّز جزءًا من الصفحة"><span aria-hidden="true">▨</span> تمييز</button>
+                <button class="tool-action" id="text-tool" type="button" aria-pressed="false" title="اضغط على الصفحة لإضافة نص"><span aria-hidden="true">Aa</span> نص</button>
+                <button class="tool-action" id="erase-tool" type="button" aria-pressed="false" title="امسح علامة كاملة بتمرير الممحاة عليها"><span aria-hidden="true">⌫</span> ممحاة</button>
+                <button class="tool-action shape-assist-active" id="shape-assist" type="button" aria-pressed="true" title="حوّل الرسم المغلق إلى مربع أو مستطيل أو شكل بيضاوي"><span aria-hidden="true">◯</span> ضبط شكل</button>
+                <button class="tool-action" id="add-note" type="button"><span aria-hidden="true">▤</span> ملاحظة</button>
+                <button class="tool-action" id="add-signature" type="button"><span aria-hidden="true">〰</span> توقيع</button>
+                <label class="annotation-color-wrap" title="لون الرسم أو التمييز"><span class="sr-only">لون العلامة</span><input id="annotation-color" type="color" value="#3564d8" aria-label="لون الرسم أو التمييز" /></label>
+                <select class="pen-size" id="pen-size" aria-label="سمك القلم" title="سمك القلم"><option value="2">رفيع</option><option value="4" selected>متوسط</option><option value="7">عريض</option></select>
+              </div>
+              <div class="toolbar-spacer"></div>
+              <div class="toolbar-group final-controls">
+                <button class="icon-button subtle-icon" id="search-toggle" type="button" aria-label="بحث داخل الملف" title="بحث داخل الملف">⌕</button>
+                <button class="icon-button subtle-icon" id="fullscreen-toggle" type="button" aria-label="ملء الشاشة" title="ملء الشاشة">⛶</button>
+                <button class="icon-button subtle-icon" id="print-pdf" type="button" aria-label="طباعة" title="طباعة">⎙</button>
+                <button class="icon-button close-reader" id="close-reader" type="button" aria-label="إغلاق الملف" title="العودة للرئيسية">×</button>
+              </div>
+            </div>
+            <div class="search-bar" id="search-bar" hidden>
+              <span aria-hidden="true">⌕</span><input id="search-input" type="search" placeholder="ابحث عن كلمة في الملف" autocomplete="off" /><span id="search-status" class="search-status"></span>
+              <button class="icon-button" id="search-prev" type="button" aria-label="النتيجة السابقة">↑</button><button class="icon-button" id="search-next" type="button" aria-label="النتيجة التالية">↓</button><button class="icon-button" id="search-close" type="button" aria-label="إغلاق البحث">×</button>
+            </div>
+            <div class="reader-workspace">
+              <aside class="page-rail" aria-label="معلومات الصفحة">
+                <div class="rail-caption">الصفحات</div>
+                <div class="current-page-preview"><div class="mini-paper"><span></span><span></span><span></span><span></span><b id="mini-page-number">١</b></div></div>
+                <span class="rail-page-count" id="rail-page-count">صفحة 1</span>
+                <div class="rail-divider"></div>
+                <button class="rail-button" id="fit-page" type="button" title="ملاءمة الصفحة"><span aria-hidden="true">⛶</span><small>ملاءمة</small></button>
+              </aside>
+              <div class="document-stage" id="document-stage" tabindex="0" aria-label="صفحة PDF">
+                <div class="document-paper" id="document-paper"><div class="render-placeholder" id="render-placeholder"><span class="placeholder-mark">W</span><span>افتح ملف PDF للعرض</span></div></div>
+                <div class="stage-status" id="stage-status" hidden></div>
+              </div>
+            </div>
+            <footer class="reader-footer"><span><span class="online-dot" aria-hidden="true"></span> تتم المعالجة على هذا الجهاز</span><span class="reader-shortcut">قرص بإصبعين للتكبير <i></i> Ctrl/⌘ + عجلة الماوس</span></footer>
+          </section>
+
+          <section id="tools-view" class="simple-view" hidden>
+            <p class="eyebrow muted-eyebrow">مساحة عملك</p><h1>أدوات PDF</h1><p class="simple-view-copy">اختر الأداة المناسبة، وسيتم تجهيز الملف داخل متصفحك.</p>
+            <div class="tools-grid simple-tools-grid" id="tools-grid-secondary"></div>
+            <footer class="page-footer">ورقة مساحة مستقلة لقراءة PDF. لا تتبع Adobe ولا تمثلها.</footer>
+          </section>
+
+          <section id="recent-view" class="simple-view" hidden>
+            <p class="eyebrow muted-eyebrow">ما فتحته في هذه الجلسة</p><h1>الملفات الأخيرة</h1><p class="simple-view-copy">تُزال قائمة الملفات عند إغلاق الصفحة، ولا يتم تخزين ملفاتك على خادم.</p>
+            <div class="recent-list recent-list-large" id="recent-list-full"></div>
+            <footer class="page-footer">ورقة مساحة مستقلة لقراءة PDF. لا تتبع Adobe ولا تمثلها.</footer>
+          </section>
+        </main>
       </div>
-      <div class="hero-art" aria-hidden="true">
-        <div class="art-glow"></div>
-        <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
-        <div class="floating-chip chip-merge"><span>＋</span> دمج الملفات</div>
-        <div class="floating-chip chip-lock"><span>✓</span> آمن وخاص</div>
-        <div class="doc-shadow"></div>
-        <div class="hero-doc"><div class="doc-top"><span class="doc-tag">PDF</span><span class="doc-menu">•••</span></div><div class="doc-cover-mark"><span></span><span></span></div><div class="doc-title-line"></div><div class="doc-line"></div><div class="doc-line short"></div><div class="doc-chart"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="doc-sign"><span>ورّاق</span><b>✦</b></div></div>
-        <div class="art-stamp">100%<small>مجاني</small></div>
-        <span class="sparkle sparkle-one">✦</span><span class="sparkle sparkle-two">✧</span><span class="sparkle sparkle-three">·</span>
-      </div>
-    </section>
+    </div>
 
-    <section class="quick-strip section-wrap" aria-label="أكثر الأدوات استخدامًا">
-      <div class="quick-label">ابدأ بسرعة</div>
-      <button class="quick-tool" data-tool="merge"><span class="quick-icon q-blue">⇄</span> دمج PDF <span class="quick-arrow">←</span></button>
-      <button class="quick-tool" data-tool="compress"><span class="quick-icon q-green">⌁</span> ضغط PDF <span class="quick-arrow">←</span></button>
-      <button class="quick-tool" data-tool="sign"><span class="quick-icon q-purple">✎</span> توقيع PDF <span class="quick-arrow">←</span></button>
-      <button class="quick-tool" data-tool="split"><span class="quick-icon q-orange">▤</span> تقسيم PDF <span class="quick-arrow">←</span></button>
-    </section>
+    <input id="pdf-picker" class="sr-only" type="file" accept="application/pdf,.pdf" />
+    <input id="merge-picker" class="sr-only" type="file" accept="application/pdf,.pdf" multiple />
+    <input id="image-picker" class="sr-only" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" multiple />
 
-    <section class="tools-section section-wrap" id="tools">
-      <div class="section-heading">
-        <div><div class="eyebrow muted"><span class="eyebrow-icon">✳</span> أدوات تناسب شغلك</div><h2>إيه اللي محتاج تعمله؟</h2><p>اختار أداة وابدأ فورًا — كل خطوة واضحة وبسيطة.</p></div>
-        <div class="tool-search"><span>⌕</span><input type="search" id="toolSearch" placeholder="دور على أداة..." aria-label="ابحث عن أداة"></div>
-      </div>
-      <div class="category-tabs" role="tablist" aria-label="تصنيف الأدوات">
-        <button class="category-tab active" data-category="all" role="tab" aria-selected="true">كل الأدوات <span>13</span></button>
-        <button class="category-tab" data-category="organize" role="tab">تنظيم الملفات</button>
-        <button class="category-tab" data-category="edit" role="tab">تعديل PDF</button>
-        <button class="category-tab" data-category="convert" role="tab">تحويل الملفات</button>
-      </div>
-      <div class="tool-grid" id="toolGrid">
-        <button class="tool-card" data-tool="merge" data-category="organize" data-search="دمج جمع تجميع ملفات pdf"><span class="tool-icon icon-blue">⇄</span><span class="tool-title">دمج PDF</span><span class="tool-desc">اجمع ملفات PDF في ملف واحد مرتب.</span><span class="tool-link">ابدأ الآن <b>←</b></span></button>
-        <button class="tool-card" data-tool="split" data-category="organize" data-search="تقسيم فصل صفحات pdf"><span class="tool-icon icon-orange">▤</span><span class="tool-title">تقسيم PDF</span><span class="tool-desc">استخرج الصفحات التي تحتاجها فقط.</span><span class="tool-link">ابدأ الآن <b>←</b></span></button>
-        <button class="tool-card" data-tool="compress" data-category="organize" data-search="ضغط تصغير حجم pdf"><span class="tool-icon icon-green">⌁</span><span class="tool-title">ضغط PDF</span><span class="tool-desc">قلّل حجم الملف لتشاركه بسهولة.</span><span class="tool-link">ابدأ الآن <b>←</b></span></button>
-        <button class="tool-card" data-tool="rotate" data-category="organize" data-search="تدوير دوران صفحة pdf"><span class="tool-icon icon-lilac">↻</span><span class="tool-title">تدوير الصفحات</span><span class="tool-desc">عدّل اتجاه الصفحات كلها بسرعة.</span><span class="tool-link">ابدأ الآن <b>←</b></span></button>
-        <button class="tool-card" data-tool="delete" data-category="organize" data-search="حذف إزالة صفحات pdf"><span class="tool-icon icon-red">▱</span><span class="tool-title">حذف صفحات</span><span class="tool-desc">احذف الصفحات غير المطلوبة من ملفك.</span><span class="tool-link">ابدأ الآن <b>←</b></span></button>
-        <button class="tool-card" data-tool="reorder" data-category="organize" data-search="ترتيب إعادة ترتيب صفحات pdf"><span class="tool-icon icon-teal">☷</span><span class="tool-title">ترتيب الصفحات</span><span class="tool-desc">غيّر ترتيب الصفحات بالطريقة اللي تناسبك.</span><span class="tool-link">ابدأ الآن <b>←</b></span></button>
-        <button class="tool-card" data-tool="sign" data-category="edit" data-search="توقيع إمضاء pdf"><span class="tool-icon icon-purple">✎</span><span class="tool-title">توقيع PDF</span><span class="tool-desc">وقّع مستنداتك بتوقيعك المرسوم.</span><span class="tool-link">ابدأ الآن <b>←</b></span></button>
-        <button class="tool-card" data-tool="draw" data-category="edit" data-search="رسم قلم هايلايت تظليل ممحاة كتابة تعليم على pdf"><span class="tool-icon icon-purple">🖊</span><span class="tool-title">الرسم على PDF</span><span class="tool-desc">اكتب وارسم وظلّل وامسح مباشرة على الصفحة.</span><span class="tool-link">افتح المحرر <b>←</b></span></button>
-        <button class="tool-card" data-tool="watermark" data-category="edit" data-search="علامة مائية نص pdf"><span class="tool-icon icon-pink">◈</span><span class="tool-title">علامة مائية</span><span class="tool-desc">أضف نصًا مائيًا لحماية مستندك.</span><span class="tool-link">ابدأ الآن <b>←</b></span></button>
-        <button class="tool-card" data-tool="pageNumbers" data-category="edit" data-search="ترقيم أرقام الصفحات pdf"><span class="tool-icon icon-blue">№</span><span class="tool-title">ترقيم الصفحات</span><span class="tool-desc">أضف أرقامًا واضحة لكل صفحاتك.</span><span class="tool-link">ابدأ الآن <b>←</b></span></button>
-        <button class="tool-card" data-tool="images" data-category="convert" data-search="صور jpg png إلى pdf تحويل"><span class="tool-icon icon-yellow">▧</span><span class="tool-title">صور إلى PDF</span><span class="tool-desc">حوّل صورك إلى ملف PDF واحد.</span><span class="tool-link">ابدأ الآن <b>←</b></span></button>
-        <button class="tool-card" data-tool="pdfImages" data-category="convert" data-search="pdf إلى صور png تحويل"><span class="tool-icon icon-cyan">▨</span><span class="tool-title">PDF إلى صور</span><span class="tool-desc">نزّل صفحات PDF كصور PNG.</span><span class="tool-link">ابدأ الآن <b>←</b></span></button>
-        <button class="tool-card" data-tool="text" data-category="convert" data-search="استخراج النص pdf txt تحويل"><span class="tool-icon icon-gray">T</span><span class="tool-title">استخراج النص</span><span class="tool-desc">استخرج النص من ملفك واحفظه TXT.</span><span class="tool-link">ابدأ الآن <b>←</b></span></button>
-      </div>
-      <div class="empty-search" id="emptySearch" hidden>ملقيناش أداة بالاسم ده. جرّب كلمة تانية.</div>
-      <div class="workspace" id="workspace" hidden></div>
-    </section>
+    <dialog id="note-dialog" class="modal-dialog">
+      <form method="dialog" class="modal-card" id="note-form">
+        <button class="modal-close" value="cancel" aria-label="إغلاق">×</button>
+        <span class="modal-icon icon-pink" aria-hidden="true">▤</span><p class="eyebrow muted-eyebrow">إضافة إلى الصفحة <b id="note-page-label">1</b></p>
+        <h2>اكتب ملاحظة</h2><p class="modal-copy">ستُضاف الملاحظة كصورة إلى أسفل الصفحة للحفاظ على تنسيق العربية.</p>
+        <label class="field-label" for="note-text">نص الملاحظة</label><textarea id="note-text" rows="3" maxlength="240" placeholder="اكتب ملاحظتك هنا…"></textarea>
+        <div class="modal-actions"><button class="outline-button" value="cancel" type="button" data-close-dialog="note-dialog">إلغاء</button><button class="primary-button small-primary" id="apply-note" type="button">إضافة للصفحة</button></div>
+      </form>
+    </dialog>
 
-    <section class="privacy-band section-wrap" id="how"><div class="privacy-illustration" aria-hidden="true"><div class="privacy-card"><span class="privacy-shield">✓</span><span class="privacy-lines"><i></i><i></i><i></i></span><b>ملفك في أمان</b></div><span class="privacy-spark">✦</span></div><div class="privacy-copy"><div class="eyebrow"><span class="eyebrow-icon">✳</span> خصوصيتك مش اختيار</div><h2>ملفاتك تفضل<br><span>ملكك أنت.</span></h2><p>كل عمليات التعديل تتم داخل متصفحك مباشرة. ملفاتك لا تُرفع على أي خادم، وتقدر تبدأ من غير تسجيل حساب.</p><div class="privacy-points"><span><b>✓</b> معالجة محلية</span><span><b>✓</b> لا يوجد حساب أو اشتراك</span><span><b>✓</b> احذف ملفاتك في أي وقت</span></div></div></section>
+    <dialog id="signature-dialog" class="modal-dialog">
+      <form method="dialog" class="modal-card signature-modal">
+        <button class="modal-close" value="cancel" aria-label="إغلاق">×</button>
+        <span class="modal-icon icon-green" aria-hidden="true">〰</span><p class="eyebrow muted-eyebrow">توقيع الصفحة <b id="signature-page-label">1</b></p>
+        <h2>ارسم توقيعك</h2><p class="modal-copy">ارسم داخل المساحة، ثم أضفه إلى أسفل الصفحة الحالية.</p>
+        <div class="signature-pad-wrap"><canvas id="signature-pad" width="800" height="250" aria-label="مساحة رسم التوقيع"></canvas><span>ارسم هنا</span></div>
+        <div class="signature-tools"><span>التوقيع يُحفظ داخل نسخة PDF الجديدة</span><button class="text-button" id="clear-signature" type="button">مسح الرسم</button></div>
+        <div class="modal-actions"><button class="outline-button" value="cancel" type="button" data-close-dialog="signature-dialog">إلغاء</button><button class="primary-button small-primary" id="apply-signature" type="button">إضافة التوقيع</button></div>
+      </form>
+    </dialog>
 
-    <section class="steps-section section-wrap"><div class="center-heading"><div class="eyebrow muted"><span class="eyebrow-icon">✳</span> أسهل مما تتخيل</div><h2>٣ خطوات وخلصنا</h2><p>من أول رفع الملف لحد تحميل النتيجة — الموضوع بسيط.</p></div><div class="steps-grid"><div class="step-card"><span class="step-number">01</span><div class="step-icon step-upload">↑</div><h3>اختار الأداة</h3><p>حدد اللي محتاج تعمله من مجموعة الأدوات.</p><span class="step-doodle">⌁</span></div><div class="step-card"><span class="step-number">02</span><div class="step-icon step-edit">✦</div><h3>ارفع وعدّل</h3><p>أضف ملفاتك واضبط الخيارات حسب احتياجك.</p><span class="step-doodle">⌁</span></div><div class="step-card"><span class="step-number">03</span><div class="step-icon step-download">↓</div><h3>حمّل النتيجة</h3><p>ملفك جاهز للتحميل والاستخدام فورًا.</p></div></div></section>
+    <dialog id="text-dialog" class="modal-dialog">
+      <form method="dialog" class="modal-card">
+        <button class="modal-close" value="cancel" aria-label="إغلاق">×</button>
+        <span class="modal-icon icon-blue" aria-hidden="true">Aa</span><p class="eyebrow muted-eyebrow">كتابة على الصفحة <b id="text-page-label">1</b></p>
+        <h2>أضف نصًا في هذا الموضع</h2><p class="modal-copy">اضغط على الصفحة لاختيار المكان. سيظهر النص فوق ملف PDF ويمكن حفظه معه.</p>
+        <label class="field-label" for="placed-text">النص</label><textarea id="placed-text" rows="3" maxlength="180" placeholder="اكتب هنا…"></textarea>
+        <div class="text-style-row"><label class="field-label" for="placed-text-size">حجم الخط</label><select id="placed-text-size"><option value="12">صغير</option><option value="16" selected>متوسط</option><option value="22">كبير</option></select><label class="field-label" for="placed-text-color">اللون</label><input id="placed-text-color" type="color" value="#243957" aria-label="لون النص" /></div>
+        <div class="modal-actions"><button class="outline-button" value="cancel" type="button" data-close-dialog="text-dialog">إلغاء</button><button class="primary-button small-primary" id="apply-placed-text" type="button">إضافة إلى الصفحة</button></div>
+      </form>
+    </dialog>
 
-    <section class="faq-section section-wrap" id="faq"><div class="faq-heading"><div class="eyebrow muted"><span class="eyebrow-icon">✳</span> عندك سؤال؟</div><h2>إجابات سريعة</h2><p>لو محتاج تعرف أكتر، هنا أهم الأسئلة.</p><a href="#tools">جرّب الأدوات بنفسك <span>←</span></a></div><div class="faq-list"><details><summary>هل استخدام ورّاق مجاني فعلًا؟<span>＋</span></summary><p>أيوه، كل الأدوات الموجودة مجانية للاستخدام من غير تسجيل أو اشتراك.</p></details><details><summary>هل ملفاتي آمنة؟<span>＋</span></summary><p>المعالجة تتم داخل متصفحك على جهازك، والملفات لا تُرفع إلى خادم الموقع.</p></details><details><summary>هل أقدر أستخدمه من الموبايل؟<span>＋</span></summary><p>أيوه، الموقع متجاوب ويعمل من المتصفح على الموبايل والتابلت والكمبيوتر.</p></details><details><summary>هل أقدر أعدّل النص الأصلي داخل ملف PDF؟<span>＋</span></summary><p>تقدر ترسم وتكتب ملاحظات وتظلل وتمسح على الصفحات، لكن تعديل النص الأصلي نفسه وملفات Word غير متاحين في هذه النسخة.</p></details></div></section>
-
-    <section class="closing-cta section-wrap"><div><span class="closing-spark">✦</span><h2>ملفك جاهز؟<br>يلا نبدأ.</h2><p>اختار الأداة اللي محتاجها وخلّي ورّاق يتولى الباقي.</p><a href="#tools" class="button button-light">شوف الأدوات <span>←</span></a></div><div class="closing-art" aria-hidden="true"><div class="closing-ring"></div><div class="closing-file"><span>PDF</span><i></i><i></i><i></i><b>✦</b></div><div class="closing-mini">←<br>جاهز!</div></div></section>
-  </main>
-
-  <footer class="site-footer"><a class="brand footer-brand" href="#home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 4h9l6 6v16a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M18 4v7h7M11 17h10M11 21h10"/></svg></span><span class="brand-name">ورّاق<span class="brand-dot">.</span></span></a><p>أدوات PDF بسيطة، مفيدة، ومجانية.</p><div class="footer-links"><a href="#tools">الأدوات</a><a href="#how">الخصوصية</a><a href="#faq">الأسئلة الشائعة</a></div><span class="footer-copy">© 2026 ورّاق · معمول بكل اهتمام <b>✦</b></span></footer>
-
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <div class="modal-backdrop" id="signatureModal" hidden><div class="signature-modal" role="dialog" aria-modal="true" aria-labelledby="signatureTitle"><button class="modal-close" type="button" aria-label="إغلاق">×</button><div class="eyebrow muted"><span class="eyebrow-icon">✳</span> توقيعك الشخصي</div><h2 id="signatureTitle">ارسم توقيعك</h2><p>استخدم الماوس أو إصبعك داخل المساحة.</p><canvas id="signatureCanvas" width="720" height="240"></canvas><div class="signature-actions"><button type="button" class="button button-ghost" id="clearSignature">مسح</button><button type="button" class="button button-primary" id="applySignature">إضافة التوقيع <span>←</span></button></div></div></div>
-
-  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="app.js?v=20261205-responsive"></script>
-</body>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script defer src="./app.js"></script>
+  </body>
 </html>

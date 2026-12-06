@@ -1,1512 +1,1671 @@
-(() => {
-  'use strict';
+const PDFJS_VERSION = '6.5.438';
+const PDFJS_ROOT = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/`;
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
-  const $ = (selector, root = document) => root.querySelector(selector);
-  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
-  const workspace = $('#workspace');
-  const toolGrid = $('#toolGrid');
-  const searchInput = $('#toolSearch');
-  const emptySearch = $('#emptySearch');
+const state = {
+  pdfjs: null,
+  pdfjsPromise: null,
+  pdfLibPromise: null,
+  pdfDoc: null,
+  pdfBytes: null,
+  currentFile: null,
+  currentName: '',
+  page: 1,
+  pageCount: 0,
+  zoom: 1,
+  autoFit: true,
+  rotation: 0,
+  currentViewport: null,
+  pageOrigin: [0, 0],
+  annotations: new Map(),
+  activeTool: null,
+  activeStroke: null,
+  pendingTextPoint: null,
+  pendingTextPage: null,
+  colors: { draw: '#3564d8', highlight: '#ffdb55' },
+  shapeAssist: true,
+  touchZoom: null,
+  wheelZoom: null,
+  zoomTimer: null,
+  renderTask: null,
+  renderId: 0,
+  pageRenderTasks: new Map(),
+  pageRenderIds: new Map(),
+  pageRenderParams: new Map(),
+  renderedPages: new Map(),
+  pageRenderInfo: new Map(),
+  pageSlots: new Map(),
+  pageObserver: null,
+  scrollFrame: 0,
+  documentId: 0,
+  textCache: new Map(),
+  searchMatches: [],
+  searchIndex: -1,
+  recent: [],
+  toastTimer: null,
+  signatureHasInk: false,
+  drawing: false,
+};
+
+const views = {
+  home: $('#dashboard-view'),
+  reader: $('#reader-view'),
+  tools: $('#tools-view'),
+  recent: $('#recent-view'),
+};
+
+function loadPdfJs() {
+  if (state.pdfjs) return Promise.resolve(state.pdfjs);
+  if (state.pdfjsPromise) return state.pdfjsPromise;
+  state.pdfjsPromise = import(`${PDFJS_ROOT}build/pdf.mjs`).then((pdfjs) => {
+    pdfjs.GlobalWorkerOptions.workerSrc = `${PDFJS_ROOT}build/pdf.worker.mjs`;
+    state.pdfjs = pdfjs;
+    return pdfjs;
+  }).catch((error) => {
+    state.pdfjsPromise = null;
+    throw error;
+  });
+  return state.pdfjsPromise;
+}
+
+function loadPdfLib() {
+  if (window.PDFLib) return Promise.resolve(window.PDFLib);
+  if (state.pdfLibPromise) return state.pdfLibPromise;
+  state.pdfLibPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+    script.async = true;
+    script.onload = () => window.PDFLib ? resolve(window.PDFLib) : reject(new Error('تعذّر تحميل أدوات إنشاء PDF.'));
+    script.onerror = () => reject(new Error('تعذّر تحميل أدوات إنشاء PDF. تحقق من اتصال الإنترنت وحاول مجددًا.'));
+    document.head.append(script);
+  }).catch((error) => {
+    state.pdfLibPromise = null;
+    throw error;
+  });
+  return state.pdfLibPromise;
+}
+
+function showToast(message, duration = 2800) {
   const toast = $('#toast');
-  const signatureModal = $('#signatureModal');
-  const signatureCanvas = $('#signatureCanvas');
-  const signatureContext = signatureCanvas.getContext('2d');
-  const state = { tool: null, files: [], category: 'all', signatureReady: false, drawing: false, hasInk: false, editor: null, dockDrag: null, smartShapes: loadSmartShapeSetting() };
-  const dockLayout = loadDockLayout();
+  toast.textContent = message;
+  toast.classList.add('is-visible');
+  window.clearTimeout(state.toastTimer);
+  state.toastTimer = window.setTimeout(() => toast.classList.remove('is-visible'), duration);
+}
 
-  const toolInfo = {
-    merge: { title: 'دمج PDF', description: 'اجمع ملفين أو أكثر في ملف PDF واحد.', icon: '⇄', iconClass: 'icon-blue', accept: '.pdf,application/pdf', multiple: true, button: 'دمج الملفات', minimum: 2, hint: 'تأكد من ترتيب الملفات قبل الدمج؛ سيتم اتباع الترتيب الظاهر.' },
-    split: { title: 'تقسيم PDF', description: 'اختار الصفحات اللي تريد الاحتفاظ بها في ملف جديد.', icon: '▤', iconClass: 'icon-orange', accept: '.pdf,application/pdf', button: 'استخراج الصفحات', hint: 'اكتب الأرقام أو النطاقات مثل 1, 3-5.' },
-    compress: { title: 'ضغط PDF', description: 'قلّل حجم الملف بإنشاء نسخة أخف من صفحاته.', icon: '⌁', iconClass: 'icon-green', accept: '.pdf,application/pdf', button: 'ضغط الملف', hint: 'لضغط الصور المضمنة، تتحول الصفحات إلى صور وقد لا يبقى النص قابلًا للتحديد.' },
-    rotate: { title: 'تدوير الصفحات', description: 'غيّر اتجاه جميع صفحات الملف بالزاوية التي تختارها.', icon: '↻', iconClass: 'icon-lilac', accept: '.pdf,application/pdf', button: 'تدوير الصفحات' },
-    delete: { title: 'حذف صفحات', description: 'احذف الصفحات غير المطلوبة واحفظ نسخة جديدة.', icon: '▱', iconClass: 'icon-red', accept: '.pdf,application/pdf', button: 'حذف الصفحات', hint: 'اكتب أرقام الصفحات المراد حذفها، مثل 2, 4-6.' },
-    reorder: { title: 'ترتيب الصفحات', description: 'حدد الترتيب الجديد للصفحات باستخدام أرقامها.', icon: '☷', iconClass: 'icon-teal', accept: '.pdf,application/pdf', button: 'حفظ الترتيب', hint: 'اكتب ترتيبًا مثل 3, 1, 2. الصفحات التي لم تذكرها ستُضاف في النهاية.' },
-    sign: { title: 'توقيع PDF', description: 'ارسم توقيعك وأضفه إلى الصفحة التي تختارها.', icon: '✎', iconClass: 'icon-purple', accept: '.pdf,application/pdf', button: 'ارسم التوقيع', hint: 'سيُضاف التوقيع أسفل الصفحة المختارة. التوقيع صورة مرئية وليس شهادة رقمية.' },
-    draw: { title: 'الرسم على PDF', description: 'افتح الملف وشاهد صفحاته، ثم ارسم أو ظلّل مباشرة عليها.', icon: '🖊', iconClass: 'icon-purple', accept: '.pdf,application/pdf', button: 'فتح المحرر', hint: 'القلم والهايلايتر والممحاة تعمل على الصفحة مباشرة. التراجع يمسح آخر حركة.' },
-    watermark: { title: 'علامة مائية', description: 'أضف نصًا مائيًا في منتصف صفحات مستندك.', icon: '◈', iconClass: 'icon-pink', accept: '.pdf,application/pdf', button: 'إضافة العلامة', hint: 'يدعم النص العربي، واللون والشفافية قابلان للتخصيص.' },
-    pageNumbers: { title: 'ترقيم الصفحات', description: 'أضف أرقامًا أسفل صفحات ملفك.', icon: '№', iconClass: 'icon-blue', accept: '.pdf,application/pdf', button: 'ترقيم الصفحات' },
-    images: { title: 'صور إلى PDF', description: 'حوّل صور JPG وPNG إلى ملف PDF واحد.', icon: '▧', iconClass: 'icon-yellow', accept: '.jpg,.jpeg,.png,image/jpeg,image/png', multiple: true, button: 'إنشاء PDF', minimum: 1, hint: 'ستظهر كل صورة في صفحة منفصلة وبترتيب الملفات.' },
-    pdfImages: { title: 'PDF إلى صور', description: 'حوّل صفحات PDF إلى صور PNG ونزّلها في ملف ZIP.', icon: '▨', iconClass: 'icon-cyan', accept: '.pdf,application/pdf', button: 'تحويل إلى صور', hint: 'تتم عملية التحويل داخل جهازك. الملف الناتج ZIP يحتوي على صورة لكل صفحة مختارة.' },
-    text: { title: 'استخراج النص', description: 'استخرج طبقة النص الموجودة داخل ملف PDF إلى ملف TXT.', icon: 'T', iconClass: 'icon-gray', accept: '.pdf,application/pdf', button: 'استخراج النص', hint: 'يعمل مع ملفات PDF التي تحتوي على نص قابل للقراءة؛ الصفحات المصورة تحتاج إلى OCR.' }
+function setStageStatus(message, duration = 0) {
+  const status = $('#stage-status');
+  if (!message) {
+    status.hidden = true;
+    return;
+  }
+  status.textContent = message;
+  status.hidden = false;
+  if (duration) window.setTimeout(() => { if (status.textContent === message) status.hidden = true; }, duration);
+}
+
+function setView(name) {
+  const target = name === 'reader' ? 'reader' : (views[name] ? name : 'home');
+  for (const [key, view] of Object.entries(views)) view.hidden = key !== target;
+  const labels = { home: 'الرئيسية', reader: 'قارئ PDF', tools: 'أدوات PDF', recent: 'الملفات الأخيرة' };
+  $('#breadcrumb-current').textContent = labels[target];
+  $$('[data-view]').forEach((button) => {
+    const selected = button.dataset.view === target;
+    button.classList.toggle('is-active', selected);
+    if (button.classList.contains('nav-item')) button.setAttribute('aria-current', selected ? 'page' : 'false');
+  });
+  if (target === 'recent') renderRecent();
+  if (target === 'reader' && state.pdfDoc) requestAnimationFrame(() => renderCurrentPage());
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return 'حجم غير معروف';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} كيلوبايت`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} ميجابايت`;
+}
+
+function formatDate(timestamp) {
+  return new Intl.DateTimeFormat('ar-EG', { hour: 'numeric', minute: '2-digit' }).format(new Date(timestamp));
+}
+
+function addRecent(file) {
+  const key = `${file.name}-${file.size}-${file.lastModified || 0}`;
+  state.recent = state.recent.filter((entry) => entry.key !== key);
+  state.recent.unshift({ key, file, name: file.name, size: file.size, openedAt: Date.now() });
+  state.recent = state.recent.slice(0, 8);
+  renderRecent();
+}
+
+function createRecentCard(entry) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'recent-file';
+  button.title = `افتح ${entry.name}`;
+  button.addEventListener('click', () => openFile(entry.file));
+  const icon = document.createElement('span');
+  icon.className = 'recent-file-icon';
+  icon.textContent = 'PDF';
+  const text = document.createElement('span');
+  text.className = 'recent-file-copy';
+  const name = document.createElement('strong');
+  name.textContent = entry.name;
+  const detail = document.createElement('small');
+  detail.textContent = `${formatBytes(entry.size)} · ${formatDate(entry.openedAt)}`;
+  text.append(name, detail);
+  button.append(icon, text);
+  return button;
+}
+
+function renderRecent() {
+  const empty = (message) => {
+    const node = document.createElement('div');
+    node.className = 'recent-empty';
+    const icon = document.createElement('span');
+    icon.className = 'empty-file';
+    icon.textContent = 'PDF';
+    const text = document.createElement('span');
+    const strong = document.createElement('strong');
+    strong.textContent = 'لا توجد ملفات بعد';
+    const small = document.createElement('small');
+    small.textContent = message;
+    text.append(strong, small);
+    node.append(icon, text);
+    return node;
   };
-
-  if (window.pdfjsLib) {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  }
-
-  function formatSize(bytes) {
-    if (!bytes) return '0 بايت';
-    const units = ['بايت', 'KB', 'MB', 'GB'];
-    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-    const value = bytes / Math.pow(1024, i);
-    return `${value.toLocaleString('ar-EG', { maximumFractionDigits: i ? 1 : 0 })} ${units[i]}`;
-  }
-
-  function showToast(message) {
-    toast.textContent = message;
-    toast.classList.add('show');
-    window.clearTimeout(showToast.timer);
-    showToast.timer = window.setTimeout(() => toast.classList.remove('show'), 2800);
-  }
-
-  function extensionless(name) { return name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '-'); }
-
-  function optionsMarkup(id) {
-    switch (id) {
-      case 'split': return `<div class="option-row"><div class="option-field"><label for="pageRange">الصفحات المطلوبة</label><input id="pageRange" type="text" placeholder="مثال: 1, 3-5" dir="ltr" autocomplete="off"></div></div>`;
-      case 'delete': return `<div class="option-row"><div class="option-field"><label for="pageRange">الصفحات المراد حذفها</label><input id="pageRange" type="text" placeholder="مثال: 2, 4-6" dir="ltr" autocomplete="off"></div></div>`;
-      case 'reorder': return `<div class="option-row"><div class="option-field"><label for="pageRange">الترتيب الجديد</label><input id="pageRange" type="text" placeholder="مثال: 3, 1, 2" dir="ltr" autocomplete="off"></div></div>`;
-      case 'rotate': return `<div class="option-row"><div class="option-field"><label for="rotation">زاوية التدوير</label><select id="rotation"><option value="90">90° مع عقارب الساعة</option><option value="180">180°</option><option value="270">90° عكس عقارب الساعة</option></select></div></div>`;
-      case 'compress': return `<div class="option-row"><div class="option-field"><label for="quality">جودة الصورة</label><select id="quality"><option value="0.55">أصغر حجم</option><option value="0.72" selected>متوازنة</option><option value="0.86">جودة أعلى</option></select></div></div><div class="notice">ضغط الصفحات يحوّلها إلى صور؛ قد لا يبقى النص قابلًا للبحث أو التحديد.</div>`;
-      case 'sign': return `<div class="option-row"><div class="option-field"><label for="signPage">رقم الصفحة</label><input id="signPage" type="number" value="1" min="1" dir="ltr"></div></div>`;
-      case 'watermark': return `<div class="option-row"><div class="option-field"><label for="watermarkText">نص العلامة المائية</label><input id="watermarkText" type="text" value="نسخة للمراجعة" maxlength="60"></div><div class="option-field"><label for="watermarkColor">اللون</label><input id="watermarkColor" type="color" value="#4664d9"></div><div class="option-field"><label for="watermarkOpacity">الشفافية</label><select id="watermarkOpacity"><option value="0.12">خفيفة</option><option value="0.22" selected>متوسطة</option><option value="0.36">واضحة</option></select></div></div>`;
-      case 'pageNumbers': return `<div class="option-row"><div class="option-field"><label for="startingNumber">ابدأ الترقيم من</label><input id="startingNumber" type="number" value="1" min="1" dir="ltr"></div></div>`;
-      case 'pdfImages': return `<div class="option-row"><div class="option-field"><label for="pageRange">الصفحات (اتركه فارغًا للكل)</label><input id="pageRange" type="text" placeholder="مثال: 1, 3-5" dir="ltr" autocomplete="off"></div></div>`;
-      default: return '';
+  for (const selector of ['#recent-list', '#recent-list-full']) {
+    const container = $(selector);
+    if (!container) continue;
+    container.replaceChildren();
+    if (!state.recent.length) {
+      container.append(empty(selector === '#recent-list' ? 'افتح ملفًا لتجده هنا أثناء هذه الجلسة.' : 'افتح ملف PDF لتبدأ القراءة.'));
+    } else {
+      const entries = selector === '#recent-list' ? state.recent.slice(0, 4) : state.recent;
+      entries.forEach((entry) => container.append(createRecentCard(entry)));
     }
   }
+}
 
-  function openTool(id) {
-    const info = toolInfo[id];
-    if (!info) return;
-    if (state.editor && state.editor.pageObserver) state.editor.pageObserver.disconnect();
-    state.editor = null;
-    state.tool = id;
-    state.files = [];
-    state.signatureReady = false;
-    workspace.classList.remove('pdf-editor-workspace', 'editor-fullscreen');
-    workspace.hidden = false;
-    workspace.innerHTML = `
-      <div class="workspace-head">
-        <div class="workspace-title"><span class="tool-icon ${info.iconClass}">${info.icon}</span><div><h3>${info.title}</h3><p>${info.description}</p></div></div>
-        <button class="workspace-close" type="button" aria-label="إغلاق الأداة">×</button>
-      </div>
-      <label class="drop-zone" id="dropZone" for="fileInput" tabindex="0">
-        <span class="drop-icon">↑</span><strong>اسحب الملفات هنا أو اضغط للاختيار</strong><small>${id === 'images' ? 'JPG أو PNG' : 'ملفات PDF'} · ${info.multiple ? 'يمكن اختيار أكثر من ملف' : 'ملف واحد'} · معالجة محلية</small>
-        <input id="fileInput" type="file" accept="${info.accept}" ${info.multiple ? 'multiple' : ''}>
-      </label>
-      <div class="file-list" id="fileList"></div>
-      ${optionsMarkup(id)}
-      <div class="workspace-actions"><span class="privacy-hint"><b>✓</b> ملفاتك لا تغادر جهازك</span><button type="button" class="button button-primary" id="runTool">${info.button}<span>←</span></button></div>
-      <div class="workspace-status" id="workspaceStatus" role="status"></div>`;
-    $('#fileInput').addEventListener('change', (event) => addFiles(event.target.files));
-    $('#dropZone').addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); $('#fileInput').click(); } });
-    $('#dropZone').addEventListener('dragover', (event) => { event.preventDefault(); $('#dropZone').classList.add('drag-over'); });
-    $('#dropZone').addEventListener('dragleave', () => $('#dropZone').classList.remove('drag-over'));
-    $('#dropZone').addEventListener('drop', (event) => { event.preventDefault(); $('#dropZone').classList.remove('drag-over'); addFiles(event.dataTransfer.files); });
-    $('.workspace-close').addEventListener('click', () => { workspace.hidden = true; state.files = []; });
-    $('#runTool').addEventListener('click', onRun);
-    workspace.scrollIntoView({ behavior: 'smooth', block: 'center' });
+function toUint8(data) {
+  if (data instanceof Uint8Array) return new Uint8Array(data);
+  if (data instanceof ArrayBuffer) return new Uint8Array(data.slice(0));
+  return new Uint8Array(data);
+}
+
+async function openFile(file, options = {}) {
+  if (!file) return;
+  if (!(file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'))) {
+    showToast('اختر ملفًا بصيغة PDF.');
+    return;
   }
-
-  function addFiles(fileList) {
-    const info = toolInfo[state.tool];
-    if (!info) return;
-    const incoming = Array.from(fileList || []).filter((file) => state.tool === 'images' ? /^image\/(png|jpeg)$/.test(file.type) : file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'));
-    if (!incoming.length) { showToast(state.tool === 'images' ? 'اختار صور JPG أو PNG.' : 'اختار ملف PDF صالح.'); return; }
-    state.files = info.multiple ? state.files.concat(incoming) : [incoming[0]];
-    renderFiles();
+  try {
+    showToast('جارٍ فتح الملف…', 5000);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await loadDocument(bytes, file.name, { file, startPage: 1, remember: true, ...options });
+  } catch (error) {
+    console.error(error);
+    showToast(describePdfError(error));
   }
+}
 
-  function renderFiles() {
-    const list = $('#fileList');
-    if (!list) return;
-    list.innerHTML = state.files.map((file, index) => `<div class="file-item"><span class="file-badge">${state.tool === 'images' ? 'IMG' : 'PDF'}</span><span class="file-info"><strong title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</strong><small>${formatSize(file.size)}</small></span><button class="remove-file" type="button" data-file-index="${index}" aria-label="إزالة ${escapeHtml(file.name)}">×</button></div>`).join('');
-    $$('.remove-file', list).forEach((button) => button.addEventListener('click', () => { state.files.splice(Number(button.dataset.fileIndex), 1); renderFiles(); }));
+function describePdfError(error) {
+  const text = String(error?.message || error || '');
+  if (window.location.protocol === 'file:') {
+    return 'قارئ PDF يحتاج إلى خادم محلي. شغّل الأمر الموجود في README.md ثم افتح localhost.';
   }
-
-  function escapeHtml(value) { return String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]); }
-
-  function status(message, kind = '') {
-    const element = $('#workspaceStatus');
-    if (!element) return;
-    element.className = `workspace-status visible ${kind}`;
-    element.innerHTML = kind === 'working' ? `<span class="spinner"></span>${escapeHtml(message)}` : escapeHtml(message);
+  if (/origin null|file:\/\/|dynamically imported module|module script|cors|worker.*file/i.test(text)) {
+    return 'افتح الموقع عبر خادم محلي كما هو موضح في README.md؛ فتح index.html مباشرة يمنع قارئ PDF من العمل.';
   }
+  if (/password|encrypted/i.test(text)) return 'تعذّر فتح الملف. قد يكون تالفًا أو محميًا بكلمة مرور.';
+  if (/worker|fetch|import|network|load/i.test(text)) return 'لم يتم تحميل قارئ PDF. تحقق من اتصال الإنترنت وأعد المحاولة.';
+  return 'تعذّر فتح الملف. تأكد من أنه ملف PDF صالح.';
+}
 
-  function requirePdfLib() {
-    if (!window.PDFLib) throw new Error('تعذر تحميل أدوات معالجة PDF. تأكد من اتصال الإنترنت ثم حدّث الصفحة.');
-    return PDFLib;
+async function loadDocument(bytes, name, options = {}) {
+  const pdfjs = await loadPdfJs();
+  const documentId = ++state.documentId;
+  const normalizedBytes = toUint8(bytes);
+  if (state.renderTask) {
+    try { state.renderTask.cancel(); } catch { /* Render may already be complete. */ }
+    state.renderTask = null;
   }
-
-  function requirePdfJs() {
-    if (!window.pdfjsLib) throw new Error('تعذر تحميل أدوات قراءة PDF. تأكد من اتصال الإنترنت ثم حدّث الصفحة.');
-    return pdfjsLib;
+  if (state.pageObserver) {
+    state.pageObserver.disconnect();
+    state.pageObserver = null;
   }
+  for (const task of state.pageRenderTasks.values()) {
+    try { task.cancel(); } catch { /* A page render may already be complete. */ }
+  }
+  state.pageRenderTasks.clear();
+  state.pageRenderIds.clear();
+  state.pageRenderParams.clear();
+  state.renderedPages.clear();
+  state.pageRenderInfo.clear();
+  state.renderId += 1;
+  if (state.pdfDoc) {
+    try { await state.pdfDoc.destroy(); } catch { /* Previous reader may already be closed. */ }
+  }
+  state.pdfDoc = null;
+  state.pdfBytes = normalizedBytes;
+  state.currentName = name || 'ملف PDF.pdf';
+  state.currentFile = options.file || new File([normalizedBytes], state.currentName, { type: 'application/pdf' });
+  state.page = Math.max(1, Number(options.startPage) || 1);
+  state.rotation = 0;
+  state.currentViewport = null;
+  state.annotations.clear();
+  state.activeTool = null;
+  state.activeStroke = null;
+  state.zoom = 1;
+  state.autoFit = true;
+  state.textCache.clear();
+  state.searchMatches = [];
+  state.searchIndex = -1;
+  $('#search-input').value = '';
+  $('#search-status').textContent = '';
+  $('#search-bar').hidden = true;
+  updateAnnotationControls();
+  setView('reader');
+  $('#document-name').textContent = state.currentName;
+  $('#document-name').title = state.currentName;
+  $('#document-size').textContent = formatBytes(normalizedBytes.byteLength);
 
-  function parsePages(value, max, allowEmpty = false) {
-    const raw = value.trim();
-    if (!raw) {
-      if (allowEmpty) return Array.from({ length: max }, (_, index) => index);
-      throw new Error('اكتب أرقام الصفحات أولًا.');
+  const loadingTask = pdfjs.getDocument({
+    data: normalizedBytes,
+    cMapUrl: `${PDFJS_ROOT}cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${PDFJS_ROOT}standard_fonts/`,
+  });
+  loadingTask.onPassword = (updatePassword) => {
+    const password = window.prompt('هذا الملف محمي. أدخل كلمة المرور لفتحه:');
+    if (password === null) {
+      loadingTask.destroy();
+      return;
     }
-    const pages = [];
-    for (const part of raw.split(',').map((item) => item.trim()).filter(Boolean)) {
-      const match = part.match(/^(\d+)\s*(?:-\s*(\d+))?$/);
-      if (!match) throw new Error('صيغة الصفحات غير صحيحة. استخدم مثلًا 1, 3-5.');
-      const start = Number(match[1]);
-      const end = match[2] ? Number(match[2]) : start;
-      if (start < 1 || end < start || end > max) throw new Error(`أرقام الصفحات يجب أن تكون بين 1 و${max}.`);
-      for (let page = start; page <= end; page += 1) {
-        const index = page - 1;
-        if (!pages.includes(index)) pages.push(index);
-      }
+    updatePassword(password);
+  };
+  const documentProxy = await loadingTask.promise;
+  if (documentId !== state.documentId) {
+    await documentProxy.destroy();
+    return;
+  }
+  state.pdfDoc = documentProxy;
+  state.pageCount = documentProxy.numPages;
+  state.page = Math.min(state.page, state.pageCount);
+  $('#page-total').textContent = state.pageCount.toLocaleString('ar-EG');
+  $('#page-number').max = String(state.pageCount);
+  $('#page-number').value = String(state.page);
+  updatePageLabels();
+  if (options.remember !== false && state.currentFile) addRecent(state.currentFile);
+  await buildPageSlots();
+  if (state.page > 1) state.pageSlots.get(state.page)?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
+  observePageSlots();
+  await renderCurrentPage();
+  showToast('تم فتح الملف.');
+}
+
+function updatePageLabels() {
+  const arPage = state.page.toLocaleString('ar-EG');
+  $('#mini-page-number').textContent = arPage;
+  $('#rail-page-count').textContent = `صفحة ${arPage}`;
+  $('#page-number').value = String(state.page);
+  $('#page-number').setAttribute('aria-label', `الصفحة ${state.page} من ${state.pageCount}`);
+}
+
+function computeFitScale(viewport) {
+  const stage = $('#document-stage');
+  const width = Math.max(250, stage.clientWidth - 48);
+  const height = Math.max(260, stage.clientHeight - 77);
+  return Math.min(width / viewport.width, height / viewport.height, 1.35, 1);
+}
+
+function sizePageSlot(slot, width, height) {
+  const body = slot.querySelector('.page-slot-body');
+  slot.dataset.viewportWidth = String(width);
+  slot.dataset.viewportHeight = String(height);
+  slot.style.width = `${Math.ceil(width)}px`;
+  slot.style.height = `${Math.ceil(height) + 23}px`;
+  body.style.width = `${Math.ceil(width)}px`;
+  body.style.height = `${Math.ceil(height)}px`;
+}
+
+function showPagePlaceholder(slot, pageNumber) {
+  const body = slot.querySelector('.page-slot-body');
+  const placeholder = document.createElement('div');
+  placeholder.className = 'pdf-page-placeholder';
+  placeholder.textContent = `تجهيز الصفحة ${pageNumber.toLocaleString('ar-EG')}…`;
+  body.replaceChildren(placeholder);
+}
+
+async function buildPageSlots() {
+  if (!state.pdfDoc) return;
+  const firstPage = await state.pdfDoc.getPage(1);
+  const baseViewport = firstPage.getViewport({ scale: 1, rotation: state.rotation });
+  if (state.autoFit) state.zoom = computeFitScale(baseViewport);
+  const fittedViewport = firstPage.getViewport({ scale: state.zoom, rotation: state.rotation });
+  const fragment = document.createDocumentFragment();
+  state.pageSlots.clear();
+  for (let pageNumber = 1; pageNumber <= state.pageCount; pageNumber += 1) {
+    const slot = document.createElement('section');
+    slot.className = 'pdf-page-slot';
+    slot.dataset.page = String(pageNumber);
+    slot.setAttribute('aria-label', `صفحة ${pageNumber.toLocaleString('ar-EG')}`);
+    const body = document.createElement('div');
+    body.className = 'page-slot-body';
+    const label = document.createElement('span');
+    label.className = 'page-slot-label';
+    label.textContent = `صفحة ${pageNumber.toLocaleString('ar-EG')}`;
+    slot.append(body, label);
+    sizePageSlot(slot, fittedViewport.width, fittedViewport.height);
+    showPagePlaceholder(slot, pageNumber);
+    state.pageSlots.set(pageNumber, slot);
+    fragment.append(slot);
+  }
+  $('#document-paper').replaceChildren(fragment);
+  $('#document-paper').classList.add('page-stack');
+  $('#document-stage').scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  $('#zoom-value').textContent = `${Math.round(state.zoom * 100)}%`;
+}
+
+function observePageSlots() {
+  if (state.pageObserver) state.pageObserver.disconnect();
+  if (!('IntersectionObserver' in window)) {
+    for (let page = 1; page <= Math.min(state.pageCount, 4); page += 1) renderPage(page);
+    return;
+  }
+  state.pageObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const pageNumber = Number(entry.target.dataset.page);
+      if (entry.isIntersecting) renderPage(pageNumber);
+      else if (Math.abs(pageNumber - state.page) > 4) releasePage(pageNumber);
     }
-    return pages;
-  }
+    scheduleCurrentPageUpdate();
+  }, { root: $('#document-stage'), rootMargin: '1050px 0px', threshold: 0.01 });
+  state.pageSlots.forEach((slot) => state.pageObserver.observe(slot));
+}
 
-  async function readPdf(file) {
-    const lib = requirePdfLib();
-    return lib.PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { updateMetadata: false });
-  }
+function scheduleCurrentPageUpdate() {
+  if (state.scrollFrame) return;
+  state.scrollFrame = requestAnimationFrame(() => {
+    state.scrollFrame = 0;
+    updateCurrentPageFromScroll();
+  });
+}
 
-  function saveDownload(blob, fileName) {
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = fileName;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 20000);
-  }
-
-  function downloadPdf(bytes, fileName) { saveDownload(new Blob([bytes], { type: 'application/pdf' }), fileName); }
-
-  async function onRun() {
-    const info = toolInfo[state.tool];
-    if (!state.files.length) { status('اختار ملفًا للبدء.', 'error'); return; }
-    if (state.files.length < (info.minimum || 1)) { status(`تحتاج إلى ${info.minimum} ملفات على الأقل.`, 'error'); return; }
-    if (state.tool === 'draw') { await openPdfEditor(); return; }
-    if (state.tool === 'sign') { openSignature(); return; }
-    await performAction();
-  }
-
-  async function openPdfEditor() {
-    const file = state.files[0];
-    const button = $('#runTool');
-    button.disabled = true;
-    button.innerHTML = '<span class="spinner"></span> جاري فتح الملف';
-    status('جاري تجهيز معاينة الملف…', 'working');
-    try {
-      const bytes = await file.arrayBuffer();
-      const jsDocument = await requirePdfJs().getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise;
-      state.editor = { file, sourceBytes: bytes, jsDocument, pageNumber: 1, pageCount: jsDocument.numPages, strokes: new Map(), viewports: new Map(), mode: 'pen', color: '#263d5c', brushSize: 5, zoom: 1, smartShapes: state.smartShapes, drawing: false, activeStroke: null, viewMode: 'single', touchPointers: new Map(), panGesture: false, panTotalX: 0, panTotalY: 0, panCanScroll: false, gestureMode: 'none', initialTouchDistance: 0, initialGestureZoom: 1, previewZoom: 1, activePointerId: null };
-      renderEditorWorkspace();
-      await renderEditorPage();
-    } catch (error) {
-      console.error(error);
-      const message = error && error.message ? error.message : 'تعذر فتح الملف. تأكد أنه PDF صالح وغير محمي بكلمة مرور.';
-      if ($('#editorStatus')) editorStatus(message, 'error');
-      else status(message, 'error');
-      button.disabled = false;
-      button.innerHTML = `${toolInfo.draw.button}<span>←</span>`;
+function updateCurrentPageFromScroll() {
+  if (!state.pageSlots.size) return;
+  const stageRect = $('#document-stage').getBoundingClientRect();
+  const center = stageRect.top + (Math.min(stageRect.height, window.innerHeight) * 0.42);
+  let closestPage = state.page;
+  let closestDistance = Number.POSITIVE_INFINITY;
+  state.pageSlots.forEach((slot, pageNumber) => {
+    const rect = slot.getBoundingClientRect();
+    const distance = center < rect.top ? rect.top - center : (center > rect.bottom ? center - rect.bottom : 0);
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closestPage = pageNumber;
     }
+  });
+  if (closestPage !== state.page) {
+    state.page = closestPage;
+    updatePageLabels();
   }
+}
 
-  function renderEditorWorkspace() {
-    const editor = state.editor;
-    workspace.classList.add('pdf-editor-workspace');
-    workspace.innerHTML = `
-      <div class="editor-dock" role="toolbar" aria-label="أدوات PDF">
-        <div class="dock-group dock-window"><button class="dock-grip" id="dragEditorDock" type="button" aria-label="اسحب شريط الأدوات" title="اسحب الشريط لتحريكه">⠿</button><button class="dock-close" id="exitDrawing" type="button" aria-label="إغلاق المحرر" title="إغلاق">×</button><button class="dock-button" id="fullscreenEditor" type="button" aria-label="ملء الشاشة" title="ملء الشاشة"><span>⛶</span></button></div>
-        <i class="dock-divider"></i>
-        <div class="dock-group dock-tools"><button type="button" class="dock-button draw-tool active" data-mode="pen" aria-pressed="true" title="قلم" aria-label="قلم">✎</button><button type="button" class="dock-button draw-tool" data-mode="highlighter" aria-pressed="false" title="هايلايتر" aria-label="هايلايتر">▰</button><button type="button" class="dock-button draw-tool" data-mode="eraser" aria-pressed="false" title="ممحاة" aria-label="ممحاة">⌫</button><button type="button" class="dock-button smart-shapes" id="smartShapes" aria-pressed="false" title="تصحيح الأشكال تلقائيًا" aria-label="تصحيح الأشكال تلقائيًا">◇</button></div>
-        <div class="dock-group dock-options"><input id="drawColor" type="color" value="#263d5c" aria-label="لون القلم" title="اللون"><input id="brushSize" type="range" min="2" max="24" value="5" aria-label="سُمك القلم" title="سُمك القلم"></div>
-        <i class="dock-divider"></i>
-        <div class="dock-group dock-mark-actions"><button type="button" class="dock-button" id="undoStroke" title="تراجع" aria-label="تراجع">↶</button><button type="button" class="dock-button" id="clearPage" title="مسح علامات الصفحة" aria-label="مسح الصفحة">⌫</button></div>
-        <i class="dock-divider"></i>
-        <div class="dock-group zoom-controls"><button class="dock-button" id="zoomOut" type="button" aria-label="تصغير" title="تصغير">−</button><span id="zoomLabel" class="zoom-label">100%</span><button class="dock-button" id="zoomIn" type="button" aria-label="تكبير" title="تكبير">＋</button><button class="dock-button zoom-fit" id="zoomFit" type="button" aria-label="ملاءمة الصفحة" title="ملاءمة الصفحة">⌖</button></div>
-        <i class="dock-divider"></i>
-        <div class="dock-group dock-pages"><button class="dock-button" id="previousPage" type="button" aria-label="الصفحة السابقة">‹</button><span class="page-counter"><b id="currentPageLabel">1</b><span>/</span>${editor.pageCount.toLocaleString('ar-EG')}</span><button class="dock-button" id="nextPage" type="button" aria-label="الصفحة التالية">›</button></div>
-        <div class="dock-group view-switch" role="group" aria-label="طريقة عرض الصفحات"><button type="button" class="view-choice active" data-view="single" aria-pressed="true" title="صفحة واحدة">▢</button><button type="button" class="view-choice" data-view="continuous" aria-pressed="false" title="صفحات متتابعة">▤</button><button type="button" class="view-choice" data-view="spread" aria-pressed="false" title="صفحتان جنبًا إلى جنب">▥</button></div>
-        <i class="dock-divider"></i>
-        <div class="dock-group dock-end"><button type="button" class="dock-button dock-orientation" id="toggleDockOrientation" title="تغيير اتجاه الشريط" aria-label="تغيير اتجاه الشريط">↔</button><button type="button" class="dock-save" id="saveDrawing" title="حفظ وتنزيل PDF"><span>↓</span><b>حفظ</b></button></div>
-      </div>
-      <div class="editor-stage" id="editorStage"><div class="editor-pages view-single" id="editorPages"></div></div>
-      <div class="workspace-status" id="editorStatus" role="status"></div>`;
-
-    $$('.draw-tool').forEach((button) => button.addEventListener('click', () => setDrawingMode(button.dataset.mode)));
-    $('#smartShapes').classList.toggle('active', editor.smartShapes);
-    $('#smartShapes').setAttribute('aria-pressed', String(editor.smartShapes));
-    $('#smartShapes').addEventListener('click', toggleSmartShapes);
-    $('#drawColor').addEventListener('input', (event) => { editor.color = event.target.value; if (editor.mode === 'eraser') setDrawingMode('pen'); });
-    $('#brushSize').addEventListener('input', (event) => { editor.brushSize = Number(event.target.value); });
-    $('#undoStroke').addEventListener('click', undoDrawingStroke);
-    $('#clearPage').addEventListener('click', clearDrawingPage);
-    $('#zoomOut').addEventListener('click', () => changeEditorZoom(-.15));
-    $('#zoomIn').addEventListener('click', () => changeEditorZoom(.15));
-    $('#zoomFit').addEventListener('click', () => setEditorZoom(1));
-    $('#previousPage').addEventListener('click', () => changeEditorPage(-1));
-    $('#nextPage').addEventListener('click', () => changeEditorPage(1));
-    $$('.view-choice').forEach((button) => button.addEventListener('click', () => setEditorView(button.dataset.view)));
-    $('#fullscreenEditor').addEventListener('click', toggleEditorFullscreen);
-    $('#toggleDockOrientation').addEventListener('click', toggleDockOrientation);
-    const dockGrip = $('#dragEditorDock');
-    dockGrip.addEventListener('pointerdown', startDockDrag);
-    dockGrip.addEventListener('pointermove', continueDockDrag);
-    dockGrip.addEventListener('pointerup', finishDockDrag);
-    dockGrip.addEventListener('pointercancel', finishDockDrag);
-    $('#exitDrawing').addEventListener('click', async () => {
-      if (document.fullscreenElement === workspace) await document.exitFullscreen();
-      workspace.classList.remove('editor-fullscreen');
-      if (state.editor && state.editor.pageObserver) state.editor.pageObserver.disconnect();
-      state.editor = null;
-      workspace.hidden = true;
-    });
-    $('#saveDrawing').addEventListener('click', saveDrawingEdits);
-    $('#editorPages').addEventListener('pointerdown', beginDrawingStroke);
-    $('#editorPages').addEventListener('pointermove', continueDrawingStroke);
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => $('#editorPages').addEventListener(name, finishDrawingStroke));
-    $('#editorStage').addEventListener('scroll', handleEditorScroll, { passive: true });
-    applyDockLayout();
-    syncFullscreenButton();
+function releasePage(pageNumber) {
+  if (Math.abs(pageNumber - state.page) <= 4) return;
+  const task = state.pageRenderTasks.get(pageNumber);
+  if (task) {
+    try { task.cancel(); } catch { /* Render may already be complete. */ }
   }
+  state.pageRenderTasks.delete(pageNumber);
+  state.pageRenderParams.delete(pageNumber);
+  state.pageRenderInfo.delete(pageNumber);
+  if (!state.renderedPages.has(pageNumber)) return;
+  state.renderedPages.delete(pageNumber);
+  const slot = state.pageSlots.get(pageNumber);
+  if (slot) showPagePlaceholder(slot, pageNumber);
+}
 
-  async function renderEditorPage({ preserveScroll = false } = {}) {
-    const editor = state.editor;
-    const stage = $('#editorStage');
-    const pages = $('#editorPages');
-    if (!editor || !stage || !pages) return;
-    const renderVersion = (editor.renderVersion || 0) + 1;
-    editor.renderVersion = renderVersion;
-    const previousScrollTop = stage.scrollTop;
-    const previousScrollLeft = stage.scrollLeft;
-    if (editor.pageObserver) editor.pageObserver.disconnect();
-    pages.classList.add('render-busy');
-    const stagedCards = [];
-    const addStagedCard = (number) => {
-      const card = createEditorPageCard(number);
-      card.classList.add('render-staging');
-      stagedCards.push(card);
-      pages.appendChild(card);
-      return card;
-    };
+async function renderPage(pageNumber, force = false) {
+  if (!state.pdfDoc || $('#reader-view').hidden) return;
+  const slot = state.pageSlots.get(pageNumber);
+  if (!slot) return;
+  const rendered = state.renderedPages.get(pageNumber);
+  if (!force && rendered && rendered.zoom === state.zoom && rendered.rotation === state.rotation) return;
+  const pending = state.pageRenderParams.get(pageNumber);
+  if (!force && pending && pending.zoom === state.zoom && pending.rotation === state.rotation) return;
 
-    try {
-      if (editor.viewMode === 'continuous') {
-        for (let number = 1; number <= editor.pageCount; number += 1) addStagedCard(number);
-        const current = stagedCards.find((card) => Number(card.dataset.pageNumber) === editor.pageNumber);
-        if ('IntersectionObserver' in window) {
-          await paintEditorPage(editor.pageNumber, current);
-        } else {
-          for (const card of stagedCards) await paintEditorPage(Number(card.dataset.pageNumber), card);
-        }
-      } else {
-        let numbers = [editor.pageNumber];
-        if (editor.viewMode === 'spread') {
-          const first = Math.floor((editor.pageNumber - 1) / 2) * 2 + 1;
-          numbers = [first];
-          if (first + 1 <= editor.pageCount) numbers.push(first + 1);
-        }
-        for (const number of numbers) {
-          const card = addStagedCard(number);
-          await paintEditorPage(number, card);
-        }
-      }
-
-      if (state.editor !== editor || editor.renderVersion !== renderVersion) return;
-      $$('.editor-page:not(.render-staging)', pages).forEach((card) => card.remove());
-      stagedCards.forEach((card) => card.classList.remove('render-staging'));
-      pages.className = `editor-pages view-${editor.viewMode}${editor.zoom > 1.001 ? ' zoomed' : ''}`;
-      pages.style.transform = '';
-      pages.style.transformOrigin = '';
-
-      if (editor.viewMode === 'continuous') {
-        if ('IntersectionObserver' in window) {
-          editor.pageObserver = new IntersectionObserver((entries) => {
-            entries.forEach((entry) => {
-              if (!entry.isIntersecting) return;
-              const number = Number(entry.target.dataset.pageNumber);
-              paintEditorPage(number, entry.target).catch((error) => editorStatus(error.message || 'تعذر عرض الصفحة.', 'error'));
-            });
-            updateCurrentContinuousPage();
-          }, { root: stage, rootMargin: '700px 0px', threshold: .01 });
-          stagedCards.forEach((card) => editor.pageObserver.observe(card));
-        }
-        if (preserveScroll) {
-          stage.scrollTop = previousScrollTop;
-          stage.scrollLeft = previousScrollLeft;
-        } else {
-          $(`.editor-page[data-page-number="${editor.pageNumber}"]`, pages)?.scrollIntoView({ block: 'start' });
-        }
-      } else {
-        stage.scrollTop = preserveScroll ? previousScrollTop : 0;
-        stage.scrollLeft = preserveScroll ? previousScrollLeft : 0;
-      }
-
-      editor.lastStageWidth = stage.clientWidth;
-      editor.lastStageHeight = stage.clientHeight;
-      updateEditorNavigation();
-    } catch (error) {
-      stagedCards.forEach((card) => card.remove());
-      if (state.editor === editor && editor.renderVersion === renderVersion) {
-        pages.classList.remove('render-busy');
-        pages.style.transform = '';
-        pages.style.transformOrigin = '';
-      }
-      throw error;
-    } finally {
-      if (state.editor !== editor || editor.renderVersion !== renderVersion) stagedCards.forEach((card) => card.remove());
-      if (state.editor === editor && editor.renderVersion === renderVersion) pages.classList.remove('render-busy');
-    }
+  const previousTask = state.pageRenderTasks.get(pageNumber);
+  if (previousTask) {
+    try { previousTask.cancel(); } catch { /* Previous render may already be complete. */ }
   }
-
-  function createEditorPageCard(pageNumber) {
-    const card = document.createElement('div');
-    card.className = 'editor-page page-loading';
-    card.dataset.pageNumber = String(pageNumber);
-    card.setAttribute('aria-label', `صفحة ${pageNumber}`);
-    card.style.aspectRatio = '0.77';
-    return card;
-  }
-
-  async function paintEditorPage(pageNumber, card) {
-    const editor = state.editor;
-    if (!editor || !card || !card.isConnected || card.dataset.rendered === 'true' || card.dataset.rendered === 'rendering') return;
-    const renderVersion = editor.renderVersion || 0;
-    card.dataset.rendered = 'rendering';
-    try {
-    const page = await editor.jsDocument.getPage(pageNumber);
-    const unitViewport = page.getViewport({ scale: 1 });
-    const stage = $('#editorStage');
-    const style = getComputedStyle(stage);
-    const isFullscreen = document.fullscreenElement === workspace || workspace.classList.contains('editor-fullscreen');
-    const gap = editor.viewMode === 'spread' ? 52 : (isFullscreen ? 0 : 34);
-    const paddingX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-    const paddingY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
-    const availableWidth = Math.max(160, stage.clientWidth - paddingX - gap);
-    const maxWidth = editor.viewMode === 'spread' ? Math.max(130, availableWidth / 2) : availableWidth;
-    const availableHeight = Math.max(180, stage.clientHeight - paddingY - (isFullscreen ? 0 : 34));
-    const pageAspect = unitViewport.width / unitViewport.height;
-    const availableAspect = maxWidth / availableHeight;
-    const widthFit = editor.viewMode === 'continuous'
-      || (window.innerWidth <= 1366 && availableAspect > pageAspect * 1.25);
-    const fitScale = Math.min(
-      2.1,
-      maxWidth / unitViewport.width,
-      widthFit ? Infinity : availableHeight / unitViewport.height
-    );
-    const scale = fitScale * editor.zoom;
-    const viewport = page.getViewport({ scale });
+  const documentProxy = state.pdfDoc;
+  const documentId = state.documentId;
+  const renderId = (state.pageRenderIds.get(pageNumber) || 0) + 1;
+  state.pageRenderIds.set(pageNumber, renderId);
+  state.pageRenderParams.set(pageNumber, { zoom: state.zoom, rotation: state.rotation, renderId });
+  if (pageNumber === state.page) setStageStatus(`تجهيز الصفحة ${pageNumber.toLocaleString('ar-EG')}…`);
+  try {
+    const page = await documentProxy.getPage(pageNumber);
+    if (documentId !== state.documentId || renderId !== state.pageRenderIds.get(pageNumber)) return;
+    const viewport = page.getViewport({ scale: state.zoom, rotation: state.rotation });
+    const areaScale = Math.sqrt(8_000_000 / Math.max(1, viewport.width * viewport.height));
+    const outputScale = Math.min(window.devicePixelRatio || 1, 2, areaScale);
     const cssWidth = Math.ceil(viewport.width);
     const cssHeight = Math.ceil(viewport.height);
-    const maxBackingSide = editor.viewMode === 'continuous' ? 3800 : 4200;
-    const outputScale = Math.min(Math.min(window.devicePixelRatio || 1, 2), maxBackingSide / Math.max(cssWidth, cssHeight));
-    const width = Math.ceil(cssWidth * outputScale);
-    const height = Math.ceil(cssHeight * outputScale);
-    card.innerHTML = `<canvas class="pdf-canvas" aria-hidden="true"></canvas><canvas class="ink-canvas" data-page-number="${pageNumber}" aria-label="ارسم هنا فوق صفحة PDF"></canvas>`;
-    card.classList.remove('page-loading');
-    card.style.aspectRatio = '';
-    card.style.width = `${cssWidth}px`;
-    card.style.height = `${cssHeight}px`;
-    const base = $('.pdf-canvas', card);
-    const overlay = $('.ink-canvas', card);
-    base.width = overlay.width = width;
-    base.height = overlay.height = height;
-    overlay.dataset.outputScale = String(outputScale);
-    const context = base.getContext('2d', { alpha: false });
-    context.fillStyle = document.documentElement.dataset.theme === 'dark' ? '#18253a' : '#ffffff';
-    context.fillRect(0, 0, width, height);
-    const transform = outputScale === 1 ? null : [outputScale, 0, 0, outputScale, 0, 0];
-    await page.render({ canvasContext: context, viewport, transform }).promise;
-    if (state.editor !== editor || editor.renderVersion !== renderVersion) return;
-    card.dataset.rendered = 'true';
-    editor.viewports.set(pageNumber, { unit: unitViewport, pageRotation: page.rotate || 0, scale, outputScale });
-    redrawEditorOverlay(pageNumber, overlay);
-    } catch (error) {
-      card.dataset.rendered = '';
-      throw error;
-    }
-  }
-
-  function updateEditorNavigation() {
-    const editor = state.editor;
-    if (!editor || !$('#currentPageLabel')) return;
-    $('#currentPageLabel').textContent = editor.pageNumber.toLocaleString('ar-EG');
-    const firstPage = editor.viewMode === 'spread' ? Math.floor((editor.pageNumber - 1) / 2) * 2 + 1 : editor.pageNumber;
-    const step = editor.viewMode === 'spread' ? 2 : 1;
-    $('#previousPage').disabled = firstPage <= 1;
-    $('#nextPage').disabled = firstPage + step > editor.pageCount;
-  }
-
-  async function setEditorView(view) {
-    const editor = state.editor;
-    if (!editor || editor.viewMode === view) return;
-    editor.viewMode = view;
-    $$('.view-choice').forEach((button) => {
-      const active = button.dataset.view === view;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', String(active));
+    const canvas = document.createElement('canvas');
+    canvas.className = 'pdf-page-canvas';
+    canvas.setAttribute('aria-label', `صفحة PDF رقم ${pageNumber}`);
+    canvas.width = Math.max(1, Math.floor(viewport.width * outputScale));
+    canvas.height = Math.max(1, Math.floor(viewport.height * outputScale));
+    canvas.style.width = `${cssWidth}px`;
+    canvas.style.height = `${cssHeight}px`;
+    const context = canvas.getContext('2d', { alpha: false });
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    const task = page.render({
+      canvasContext: context,
+      viewport,
+      transform: outputScale === 1 ? null : [outputScale, 0, 0, outputScale, 0, 0],
     });
-    await renderEditorPage();
-  }
+    state.pageRenderTasks.set(pageNumber, task);
+    await task.promise;
+    if (documentId !== state.documentId || renderId !== state.pageRenderIds.get(pageNumber)) return;
 
-  async function changeEditorZoom(delta) {
-    await setEditorZoom(state.editor.zoom + delta);
-  }
-
-  async function setEditorZoom(zoom) {
-    const editor = state.editor;
-    if (!editor) return;
-    editor.zoom = Math.max(.5, Math.min(5, Math.round(zoom * 100) / 100));
-    $('#zoomLabel').textContent = `${Math.round(editor.zoom * 100).toLocaleString('ar-EG')}%`;
-    await renderEditorPage({ preserveScroll: true });
-  }
-
-  async function changeEditorPage(offset) {
-    const editor = state.editor;
-    const step = editor.viewMode === 'spread' ? 2 : 1;
-    const currentFirstPage = editor.viewMode === 'spread' ? Math.floor((editor.pageNumber - 1) / 2) * 2 + 1 : editor.pageNumber;
-    const nextPage = currentFirstPage + offset * step;
-    if (nextPage < 1 || nextPage > editor.pageCount) return;
-    if (editor.viewMode === 'continuous') {
-      editor.pageNumber = nextPage;
-      updateEditorNavigation();
-      $(`.editor-page[data-page-number="${nextPage}"]`, $('#editorPages'))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
+    const origin = [page.view[0] || 0, page.view[1] || 0];
+    const layer = document.createElement('div');
+    layer.className = 'page-layer';
+    layer.style.width = `${cssWidth}px`;
+    layer.style.height = `${cssHeight}px`;
+    const annotationCanvas = document.createElement('canvas');
+    annotationCanvas.className = 'annotation-canvas';
+    annotationCanvas.width = canvas.width;
+    annotationCanvas.height = canvas.height;
+    annotationCanvas.style.width = `${cssWidth}px`;
+    annotationCanvas.style.height = `${cssHeight}px`;
+    layer.append(canvas, annotationCanvas);
+    drawPageAnnotations(annotationCanvas, viewport, outputScale, pageNumber, origin);
+    bindAnnotationCanvas(annotationCanvas, viewport, origin, pageNumber);
+    sizePageSlot(slot, viewport.width, viewport.height);
+    slot.querySelector('.page-slot-body').replaceChildren(layer);
+    state.pageRenderInfo.set(pageNumber, { viewport, outputScale, origin });
+    state.renderedPages.set(pageNumber, { zoom: state.zoom, rotation: state.rotation });
+    state.pageRenderTasks.delete(pageNumber);
+    state.pageRenderParams.delete(pageNumber);
+    updateAnnotationControls();
+    if (pageNumber === state.page) setStageStatus('', 0);
+  } catch (error) {
+    if (error?.name !== 'RenderingCancelledException') {
+      console.error(error);
+      if (pageNumber === state.page) setStageStatus('تعذّر رسم الصفحة.', 2200);
     }
-    $('#previousPage').disabled = true;
-    $('#nextPage').disabled = true;
-    try {
-      editor.pageNumber = nextPage;
-      await renderEditorPage();
-    } catch (error) {
-      editorStatus(error.message || 'تعذر عرض الصفحة.', 'error');
-    } finally {
-      if (state.editor && $('#previousPage')) {
-        updateEditorNavigation();
+  } finally {
+    if (renderId === state.pageRenderIds.get(pageNumber)) {
+      state.pageRenderTasks.delete(pageNumber);
+      state.pageRenderParams.delete(pageNumber);
+    }
+  }
+}
+
+function renderCurrentPage() {
+  if (!state.pdfDoc || $('#reader-view').hidden) return;
+  renderPage(state.page);
+  renderPage(state.page - 1);
+  renderPage(state.page + 1);
+}
+
+function scalePageSlotPlaceholders(ratio) {
+  if (!Number.isFinite(ratio) || ratio <= 0) return;
+  state.pageSlots.forEach((slot) => {
+    const body = slot.querySelector('.page-slot-body');
+    const width = Number(slot.dataset.viewportWidth) || body.clientWidth;
+    const height = Number(slot.dataset.viewportHeight) || body.clientHeight;
+    sizePageSlot(slot, width * ratio, height * ratio);
+    const layer = body.querySelector('.page-layer');
+    if (layer) {
+      layer.dataset.zoomOriginX ||= '50';
+      layer.dataset.zoomOriginY ||= '0';
+      layer.style.transformOrigin = `${layer.dataset.zoomOriginX}% ${layer.dataset.zoomOriginY}%`;
+      layer.style.transform = `scale(${ratio})`;
+    }
+  });
+}
+
+function rerenderVisiblePages() {
+  const stageRect = $('#document-stage').getBoundingClientRect();
+  const targets = new Set([state.page, state.page - 1, state.page + 1]);
+  state.renderedPages.forEach((_, pageNumber) => {
+    const slot = state.pageSlots.get(pageNumber);
+    if (!slot) return;
+    const rect = slot.getBoundingClientRect();
+    if (rect.bottom >= stageRect.top - 900 && rect.top <= stageRect.bottom + 900) targets.add(pageNumber);
+  });
+  for (const pageNumber of targets) {
+    if (pageNumber >= 1 && pageNumber <= state.pageCount) renderPage(pageNumber, true);
+  }
+}
+
+function pageAnnotationList(pageNumber = state.page) {
+  if (!state.annotations.has(pageNumber)) state.annotations.set(pageNumber, []);
+  return state.annotations.get(pageNumber);
+}
+
+function redrawPageAnnotations(pageNumber) {
+  const info = state.pageRenderInfo.get(pageNumber);
+  const slot = state.pageSlots.get(pageNumber);
+  const overlay = slot?.querySelector('.annotation-canvas');
+  if (info && overlay) drawPageAnnotations(overlay, info.viewport, info.outputScale, pageNumber, info.origin);
+}
+
+function updateAnnotationControls() {
+  for (const tool of ['draw', 'highlight', 'text', 'erase']) {
+    const button = $(`#${tool}-tool`);
+    if (!button) continue;
+    const active = state.activeTool === tool;
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  for (const overlay of $$('.annotation-canvas')) {
+    overlay.classList.toggle('tool-active', Boolean(state.activeTool));
+    overlay.classList.toggle('eraser-active', state.activeTool === 'erase');
+    overlay.style.pointerEvents = state.activeTool ? 'auto' : 'none';
+    overlay.style.cursor = state.activeTool === 'text' ? 'text' : (state.activeTool === 'erase' ? 'cell' : (state.activeTool ? 'crosshair' : 'default'));
+  }
+  const color = $('#annotation-color');
+  if (color) color.value = state.colors[state.activeTool] || state.colors.draw;
+  const save = $('#save-annotations');
+  if (save) save.disabled = state.annotations.size === 0;
+  const shapeAssist = $('#shape-assist');
+  if (shapeAssist) shapeAssist.setAttribute('aria-pressed', state.shapeAssist ? 'true' : 'false');
+}
+
+function setActiveTool(tool) {
+  if (!state.pdfDoc) {
+    showToast('افتح ملف PDF أولًا لاستخدام أداة التعليق.');
+    $('#pdf-picker').click();
+    return;
+  }
+  state.activeTool = state.activeTool === tool ? null : tool;
+  state.activeStroke = null;
+  updateAnnotationControls();
+  if (!state.activeTool) showToast('تم إيقاف أداة التعليق.');
+  else showToast(tool === 'draw' ? 'وضع الرسم نشط — ارسم على الصفحة.' : tool === 'highlight' ? 'وضع التمييز نشط — اسحب فوق الجزء المطلوب.' : tool === 'erase' ? 'الممحاة تحذف العلامة التي تمر عليها.' : 'وضع النص نشط — اضغط على موضع الكتابة.');
+}
+
+function pointToSegmentDistance(point, start, end) {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lengthSquared = (dx * dx) + (dy * dy);
+  if (!lengthSquared) return Math.hypot(point.x - start.x, point.y - start.y);
+  const t = Math.max(0, Math.min(1, (((point.x - start.x) * dx) + ((point.y - start.y) * dy)) / lengthSquared));
+  return Math.hypot(point.x - (start.x + t * dx), point.y - (start.y + t * dy));
+}
+
+function eraseAnnotationsAt(pageNumber, point) {
+  const annotations = state.annotations.get(pageNumber);
+  if (!annotations?.length) return;
+  const radius = Math.max(14, Number($('#pen-size').value) * 3);
+  const hits = (annotation) => {
+    if (annotation.type === 'path') {
+      const limit = radius + (annotation.width / 2);
+      if (annotation.points.length === 1) return Math.hypot(point.x - annotation.points[0].x, point.y - annotation.points[0].y) <= limit;
+      for (let index = 1; index < annotation.points.length; index += 1) {
+        if (pointToSegmentDistance(point, annotation.points[index - 1], annotation.points[index]) <= limit) return true;
       }
+      return false;
+    }
+    if (annotation.type === 'text') {
+      const lines = annotation.text.split('\n');
+      const width = Math.max(...lines.map((line) => line.length), 1) * annotation.size * 0.7;
+      const lower = annotation.y - (lines.length * annotation.size * 1.4);
+      const upper = annotation.y + annotation.size * 0.4;
+      return point.x >= annotation.x - width - radius && point.x <= annotation.x + radius && point.y >= lower - radius && point.y <= upper + radius;
+    }
+    if (annotation.type === 'shape') {
+      return point.x >= annotation.x - radius
+        && point.x <= annotation.x + annotation.shapeWidth + radius
+        && point.y >= annotation.y - radius
+        && point.y <= annotation.y + annotation.shapeHeight + radius;
+    }
+    return false;
+  };
+  const remaining = annotations.filter((annotation) => !hits(annotation));
+  if (remaining.length === annotations.length) return;
+  if (remaining.length) state.annotations.set(pageNumber, remaining);
+  else state.annotations.delete(pageNumber);
+  redrawPageAnnotations(pageNumber);
+  updateAnnotationControls();
+}
+
+function recognizeShape(stroke) {
+  const points = stroke.points;
+  if (points.length < 6) return null;
+  const first = points[0];
+  const last = points[points.length - 1];
+  const minX = Math.min(...points.map((point) => point.x));
+  const maxX = Math.max(...points.map((point) => point.x));
+  const minY = Math.min(...points.map((point) => point.y));
+  const maxY = Math.max(...points.map((point) => point.y));
+  const width = maxX - minX;
+  const height = maxY - minY;
+  const shortestSide = Math.min(width, height);
+  const longestSide = Math.max(width, height);
+  if (shortestSide < 14 || longestSide / shortestSide > 6) return null;
+  const closeEnough = Math.max(16, shortestSide * 0.24);
+  if (Math.hypot(last.x - first.x, last.y - first.y) > closeEnough) return null;
+
+  // Pointer events are not evenly spaced: sample the stroke by distance so a
+  // slow corner does not outweigh a quickly drawn side (especially on mobile).
+  const sampled = [];
+  const sampleStep = Math.max(2, shortestSide * 0.025);
+  for (let index = 1; index < points.length; index += 1) {
+    const start = points[index - 1];
+    const end = points[index];
+    const distance = Math.hypot(end.x - start.x, end.y - start.y);
+    const steps = Math.max(1, Math.ceil(distance / sampleStep));
+    for (let step = 0; step < steps; step += 1) {
+      const t = step / steps;
+      sampled.push({ x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t });
     }
   }
+  sampled.push(last);
 
-  function setDrawingMode(mode) {
-    const editor = state.editor;
-    if (!editor) return;
-    editor.mode = mode;
-    $$('.draw-tool').forEach((button) => {
-      const active = button.dataset.mode === mode;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', String(active));
-    });
-    $$('.ink-canvas').forEach((overlay) => { overlay.style.cursor = mode === 'eraser' ? 'cell' : mode === 'highlighter' ? 'text' : 'crosshair'; });
-  }
-
-  function currentStrokes(pageNumber = state.editor.pageNumber) {
-    const editor = state.editor;
-    if (!editor.strokes.has(pageNumber)) editor.strokes.set(pageNumber, []);
-    return editor.strokes.get(pageNumber);
-  }
-
-  function pointerPosition(event, canvas) {
-    const bounds = canvas.getBoundingClientRect();
-    return { x: Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)), y: Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)) };
-  }
-
-  function beginDrawingStroke(event) {
-    const editor = state.editor;
-    const canvas = event.target.closest('.ink-canvas');
-    if (!editor || !canvas) return;
-    event.preventDefault();
-    if (event.pointerType === 'touch') {
-      editor.touchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY, pageNumber: Number(canvas.dataset.pageNumber) });
-      if (editor.touchPointers.size >= 2) {
-        cancelActiveStroke();
-        if (editor.touchPointers.size === 2) {
-          editor.panGesture = true;
-          editor.gestureMode = 'pending';
-          editor.panCenter = touchCenter(editor.touchPointers);
-          editor.gestureStartCenter = editor.panCenter;
-          editor.zoomAnchor = captureZoomAnchor(editor.gestureStartCenter, editor.touchPointers);
-          editor.initialTouchDistance = touchDistance(editor.touchPointers);
-          editor.initialGestureZoom = editor.zoom;
-          editor.previewZoom = editor.zoom;
-          editor.pinchOrigin = null;
-          editor.pinchOffset = { x: 0, y: 0 };
-          editor.panTotalX = 0;
-          editor.panTotalY = 0;
-          const stage = $('#editorStage');
-          editor.panCanScroll = stage.scrollHeight > stage.clientHeight + 2 || stage.scrollWidth > stage.clientWidth + 2;
-        }
-        if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
-        return;
-      }
-      if (editor.panGesture) return;
-    }
-    if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
-    const pageNumber = Number(canvas.dataset.pageNumber);
-    editor.activePageNumber = pageNumber;
-    editor.pageNumber = pageNumber;
-    editor.activeCanvas = canvas;
-    editor.activePointerId = event.pointerId;
-    const outputScale = Number(canvas.dataset.outputScale) || 1;
-    const stroke = { mode: editor.mode, color: editor.color, size: editor.brushSize / (canvas.height / outputScale), points: [pointerPosition(event, canvas)] };
-    currentStrokes(pageNumber).push(stroke);
-    editor.activeStroke = stroke;
-    editor.drawing = true;
-    updateEditorNavigation();
-    drawStrokeSegment(canvas.getContext('2d'), stroke, stroke.points[0], stroke.points[0], canvas.width, canvas.height);
-  }
-
-  function continueDrawingStroke(event) {
-    const editor = state.editor;
-    if (!editor) return;
-    if (event.pointerType === 'touch' && editor.touchPointers.has(event.pointerId)) {
-      const touchPoint = editor.touchPointers.get(event.pointerId);
-      editor.touchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY, pageNumber: touchPoint?.pageNumber });
-      if (editor.panGesture && editor.touchPointers.size >= 2) {
-        const center = touchCenter(editor.touchPointers);
-        const deltaX = center.x - editor.panCenter.x;
-        const deltaY = center.y - editor.panCenter.y;
-        const stage = $('#editorStage');
-        const distance = touchDistance(editor.touchPointers);
-        if (editor.gestureMode === 'pending') {
-          if (Math.abs(distance - editor.initialTouchDistance) > Math.max(10, editor.initialTouchDistance * .04)) editor.gestureMode = 'pinch';
-          else if (Math.hypot(center.x - editor.gestureStartCenter.x, center.y - editor.gestureStartCenter.y) > 8) editor.gestureMode = 'pan';
-        }
-        if (editor.gestureMode === 'pinch') {
-          // تم إيقاف تكبير CSS المؤقت لمنع أي وميض أو اهتزاز بصري
-          editor.previewZoom = editor.zoom;
-        } else if (editor.gestureMode === 'pan') {
-          editor.panTotalX += deltaX;
-          editor.panTotalY += deltaY;
-          stage.scrollTop -= deltaY;
-          stage.scrollLeft -= deltaX;
-        }
-        editor.panCenter = center;
-        return;
-      }
-    }
-    if (!editor.drawing || !editor.activeStroke || editor.activePointerId !== event.pointerId) return;
-    event.preventDefault();
-    const stroke = editor.activeStroke;
-    const canvas = editor.activeCanvas;
-    const current = pointerPosition(event, canvas);
-    const previous = stroke.points[stroke.points.length - 1];
-    stroke.points.push(current);
-    drawStrokeSegment(canvas.getContext('2d'), stroke, previous, current, canvas.width, canvas.height);
-  }
-
-  function finishDrawingStroke(event) {
-    const editor = state.editor;
-    if (!editor) return;
-    if (event.pointerType === 'touch') {
-      editor.touchPointers.delete(event.pointerId);
-      if (editor.touchPointers.size === 0) {
-        const gestureMode = editor.gestureMode;
-        const shouldTurnPage = editor.panGesture && gestureMode !== 'pinch' && !editor.panCanScroll && editor.viewMode !== 'continuous';
-        const verticalTurn = Math.abs(editor.panTotalY) >= 65;
-        const horizontalTurn = Math.abs(editor.panTotalX) >= 80;
-        const direction = verticalTurn ? (editor.panTotalY < 0 ? 1 : -1) : (editor.panTotalX < 0 ? 1 : -1);
-        editor.panGesture = false;
-        editor.gestureMode = 'none';
-        if (gestureMode === 'pinch') finishPinchZoom();
-        if (shouldTurnPage && (verticalTurn || horizontalTurn)) changeEditorPage(direction);
-      }
-    }
-    if (editor.activePointerId === event.pointerId) {
-      if (event.type === 'pointerup' && editor.smartShapes && editor.activeStroke && editor.activeStroke.mode === 'pen') {
-        const canvas = editor.activeCanvas;
-        const recognized = recognizeSmartShape(editor.activeStroke, canvas.width, canvas.height);
-        if (recognized) {
-          editor.activeStroke.points = recognized.points;
-          editor.activeStroke.recognizedShape = recognized.name;
-          redrawEditorOverlay(editor.activePageNumber, canvas);
-        }
-      }
-      editor.drawing = false;
-      editor.activeStroke = null;
-      editor.activeCanvas = null;
-      editor.activePointerId = null;
+  const edgeTolerance = Math.max(6, shortestSide * 0.16);
+  const edgeCounts = [0, 0, 0, 0];
+  const edgeSpans = [[], [], [], []];
+  let edgePoints = 0;
+  for (const point of sampled) {
+    const distances = [Math.abs(point.x - minX), Math.abs(point.x - maxX), Math.abs(point.y - minY), Math.abs(point.y - maxY)];
+    let nearest = 0;
+    for (let index = 1; index < distances.length; index += 1) if (distances[index] < distances[nearest]) nearest = index;
+    if (distances[nearest] <= edgeTolerance) {
+      edgeCounts[nearest] += 1;
+      edgeSpans[nearest].push(nearest < 2 ? (point.y - minY) / height : (point.x - minX) / width);
+      edgePoints += 1;
     }
   }
-
-  function touchCenter(pointerMap) {
-    const points = Array.from(pointerMap.values());
-    return { x: points.reduce((sum, point) => sum + point.x, 0) / points.length, y: points.reduce((sum, point) => sum + point.y, 0) / points.length };
-  }
-
-  function touchDistance(pointerMap) {
-    const points = Array.from(pointerMap.values()).slice(0, 2);
-    return points.length < 2 ? 0 : distance(points[0], points[1]);
-  }
-
-  async function finishPinchZoom() {
-    const editor = state.editor;
-    const anchor = editor.zoomAnchor ? {
-      ...editor.zoomAnchor,
-      clientX: editor.zoomAnchor.clientX + (editor.pinchOffset?.x || 0),
-      clientY: editor.zoomAnchor.clientY + (editor.pinchOffset?.y || 0)
-    } : null;
-    editor.zoom = editor.previewZoom;
-    $('#zoomLabel').textContent = `${Math.round(editor.zoom * 100).toLocaleString('ar-EG')}%`;
-    editor.pinchOrigin = null;
-    const pages = $('#editorPages');
-    try {
-      await renderEditorPage({ preserveScroll: true });
-      const anchorPage = $(`.editor-page[data-page-number="${anchor?.pageNumber}"]`, $('#editorPages'));
-      if (anchorPage) await paintEditorPage(Number(anchorPage.dataset.pageNumber), anchorPage);
-      restoreZoomAnchor(anchor);
-    } catch (error) {
-      editorStatus(error.message || 'تعذر تحديث مستوى التكبير.', 'error');
-    } finally {
-      if (pages) {
-        pages.style.transform = '';
-        pages.style.transformOrigin = '';
-      }
+  const rectangleCoverage = edgePoints / sampled.length;
+  const eachSideCovered = edgeCounts.every((count, index) => {
+    if (count / sampled.length < 0.055) return false;
+    const span = edgeSpans[index];
+    if (!span.length) return false;
+    let low = Infinity;
+    let high = -Infinity;
+    for (const value of span) {
+      low = Math.min(low, value);
+      high = Math.max(high, value);
     }
-    editor.zoomAnchor = null;
-    editor.pinchOffset = null;
+    return high - low >= 0.48;
+  });
+  if (rectangleCoverage >= 0.62 && eachSideCovered) {
+    return { type: 'shape', shape: 'rect', x: minX, y: minY, shapeWidth: width, shapeHeight: height, color: stroke.color, width: stroke.width };
   }
 
-  function captureZoomAnchor(center, pointerMap) {
-    const editor = state.editor;
-    const element = document.elementFromPoint(center.x, center.y);
-    let pageElement = element && element.closest ? element.closest('.editor-page') : null;
-    const firstTouch = Array.from(pointerMap.values())[0];
-    if (!pageElement && firstTouch) pageElement = $(`.editor-page[data-page-number="${firstTouch.pageNumber}"]`);
-    if (!pageElement) pageElement = $(`.editor-page[data-page-number="${editor.pageNumber}"]`);
-    if (!pageElement) return { pageNumber: editor.pageNumber, x: .5, y: .5, clientX: center.x, clientY: center.y };
-    const bounds = pageElement.getBoundingClientRect();
-    return {
-      pageNumber: Number(pageElement.dataset.pageNumber),
-      x: Math.max(0, Math.min(1, (center.x - bounds.left) / bounds.width)),
-      y: Math.max(0, Math.min(1, (center.y - bounds.top) / bounds.height)),
-      clientX: center.x,
-      clientY: center.y
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+  const radiusX = width / 2;
+  const radiusY = height / 2;
+  const angleBins = new Set();
+  let totalDeviation = 0;
+  let largestDeviation = 0;
+  for (const point of sampled) {
+    const normalizedX = (point.x - centerX) / radiusX;
+    const normalizedY = (point.y - centerY) / radiusY;
+    const radialDistance = Math.hypot(normalizedX, normalizedY);
+    const deviation = Math.abs(radialDistance - 1);
+    totalDeviation += deviation;
+    largestDeviation = Math.max(largestDeviation, deviation);
+    let bin = Math.floor((Math.atan2(normalizedY, normalizedX) + Math.PI) / (Math.PI * 2) * 12);
+    if (bin === 12) bin = 0;
+    angleBins.add(bin);
+  }
+  const averageDeviation = totalDeviation / sampled.length;
+  if (averageDeviation < 0.22 && largestDeviation < 0.58 && angleBins.size >= 8) {
+    return { type: 'shape', shape: 'ellipse', x: minX, y: minY, shapeWidth: width, shapeHeight: height, color: stroke.color, width: stroke.width };
+  }
+  return { type: 'unrecognized' };
+}
+
+function pdfPointFromPointer(event, canvas, viewport, origin) {
+  const rect = canvas.getBoundingClientRect();
+  const viewportX = ((event.clientX - rect.left) / rect.width) * viewport.width;
+  const viewportY = ((event.clientY - rect.top) / rect.height) * viewport.height;
+  const [x, y] = viewport.convertToPdfPoint(viewportX, viewportY);
+  return { x: x - origin[0], y: y - origin[1] };
+}
+
+function traceSmoothPath(context, points, mapPoint) {
+  const mapped = points.map(mapPoint);
+  if (!mapped.length) return;
+  context.moveTo(mapped[0].x, mapped[0].y);
+  if (mapped.length === 2) {
+    context.lineTo(mapped[1].x, mapped[1].y);
+    return;
+  }
+  for (let index = 0; index < mapped.length - 1; index += 1) {
+    const previous = mapped[Math.max(0, index - 1)];
+    const start = mapped[index];
+    const end = mapped[index + 1];
+    const next = mapped[Math.min(mapped.length - 1, index + 2)];
+    const controlOne = {
+      x: start.x + ((end.x - previous.x) / 6),
+      y: start.y + ((end.y - previous.y) / 6),
     };
+    const controlTwo = {
+      x: end.x - ((next.x - start.x) / 6),
+      y: end.y - ((next.y - start.y) / 6),
+    };
+    context.bezierCurveTo(controlOne.x, controlOne.y, controlTwo.x, controlTwo.y, end.x, end.y);
   }
+}
 
-  function restoreZoomAnchor(anchor) {
-    const stage = $('#editorStage');
-    if (!anchor || !stage) return;
-    const page = $(`.editor-page[data-page-number="${anchor.pageNumber}"]`, $('#editorPages'));
-    if (!page) return;
-    const bounds = page.getBoundingClientRect();
-    const dx = bounds.left + anchor.x * bounds.width - anchor.clientX;
-    const dy = bounds.top + anchor.y * bounds.height - anchor.clientY;
-    stage.scrollLeft = Math.max(0, stage.scrollLeft + dx);
-    stage.scrollTop = Math.max(0, stage.scrollTop + dy);
-  }
-
-  function cancelActiveStroke() {
-    const editor = state.editor;
-    if (!editor || !editor.activeStroke) return;
-    const strokes = currentStrokes(editor.activePageNumber);
-    if (strokes[strokes.length - 1] === editor.activeStroke) strokes.pop();
-    const overlay = $(`.ink-canvas[data-page-number="${editor.activePageNumber}"]`);
-    redrawEditorOverlay(editor.activePageNumber, overlay);
-    editor.drawing = false;
-    editor.activeStroke = null;
-    editor.activeCanvas = null;
-    editor.activePointerId = null;
-  }
-
-  function handleEditorScroll() {
-    if (state.editor?.viewMode === 'continuous') updateCurrentContinuousPage();
-  }
-
-  function updateCurrentContinuousPage() {
-    const editor = state.editor;
-    const stage = $('#editorStage');
-    if (!editor || !stage || editor.viewMode !== 'continuous') return;
-    const centerY = stage.getBoundingClientRect().top + stage.clientHeight / 2;
-    const pages = $$('.editor-page', $('#editorPages'));
-    let closest = null;
-    let distance = Infinity;
-    pages.forEach((page) => {
-      const rect = page.getBoundingClientRect();
-      const offset = Math.abs(rect.top + rect.height / 2 - centerY);
-      if (offset < distance) { distance = offset; closest = page; }
-    });
-    if (closest) {
-      editor.pageNumber = Number(closest.dataset.pageNumber);
-      updateEditorNavigation();
-    }
-  }
-
-  async function toggleEditorFullscreen() {
-    try {
-      if (document.fullscreenElement === workspace) {
-        await document.exitFullscreen();
-        return;
-      } else if (workspace.classList.contains('editor-fullscreen')) {
-        workspace.classList.remove('editor-fullscreen');
-      } else if (workspace.requestFullscreen) {
-        await workspace.requestFullscreen();
-        syncFullscreenButton();
-        return;
-      } else {
-        workspace.classList.add('editor-fullscreen');
-      }
-    } catch (error) {
-      workspace.classList.toggle('editor-fullscreen', !workspace.classList.contains('editor-fullscreen'));
-    }
-    syncFullscreenButton();
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    await renderEditorPage({ preserveScroll: true });
-  }
-
-  function syncFullscreenButton() {
-    const button = $('#fullscreenEditor');
-    const active = document.fullscreenElement === workspace || workspace.classList.contains('editor-fullscreen');
-    document.documentElement.classList.toggle('pdf-workspace-fullscreen', active);
-    document.body.classList.toggle('pdf-workspace-fullscreen', active);
-    if (!button) return;
-    button.innerHTML = '<span>⛶</span>';
-    button.title = active ? 'الخروج من ملء الشاشة' : 'ملء الشاشة';
-    button.setAttribute('aria-label', active ? 'الخروج من ملء الشاشة' : 'عرض الملف بملء الشاشة');
-  }
-
-  function handleFullscreenChange() {
-    syncFullscreenButton();
-    if (state.editor) requestAnimationFrame(() => renderEditorPage({ preserveScroll: true }).catch((error) => editorStatus(error.message || 'تعذر تحديث عرض الملف.', 'error')));
-  }
-
-  function loadDockLayout() {
-    const defaults = { floating: false, orientation: 'horizontal', edge: 'top', left: null, top: null };
-    try { return Object.assign(defaults, JSON.parse(localStorage.getItem('waraaq-pdf-dock') || '{}')); }
-    catch (error) { return defaults; }
-  }
-
-  function saveDockLayout() {
-    try { localStorage.setItem('waraaq-pdf-dock', JSON.stringify(dockLayout)); } catch (error) { /* storage can be disabled */ }
-  }
-
-  function updateDockEdgeClass(edge) {
-    ['top', 'bottom', 'left', 'right'].forEach((name) => workspace.classList.toggle(`dock-at-${name}`, name === edge));
-  }
-
-  function applyDockLayout() {
-    const dock = $('.editor-dock');
-    if (!dock) return;
-    dock.classList.toggle('dock-vertical', dockLayout.orientation === 'vertical');
-    dock.classList.toggle('dock-floating', Boolean(dockLayout.floating));
-    dock.dataset.edge = dockLayout.edge || 'top';
-    const orientationButton = $('#toggleDockOrientation');
-    if (orientationButton) {
-      orientationButton.textContent = dockLayout.orientation === 'vertical' ? '↕' : '↔';
-      orientationButton.title = dockLayout.orientation === 'vertical' ? 'اجعل الشريط أفقيًا' : 'اجعل الشريط رأسيًا';
-      orientationButton.setAttribute('aria-label', orientationButton.title);
-    }
-    if (dockLayout.floating) {
-      dock.style.left = `${Number(dockLayout.left) || 8}px`;
-      dock.style.top = `${Number(dockLayout.top) || 8}px`;
-      updateDockEdgeClass(dockLayout.edge || 'top');
-      requestAnimationFrame(() => placeDock(dockLayout.edge, dockLayout.left, dockLayout.top, false));
-    } else {
-      dock.style.left = '';
-      dock.style.top = '';
-      updateDockEdgeClass('top');
-    }
-  }
-
-  function startDockDrag(event) {
-    if (!state.editor || event.button !== 0) return;
-    event.preventDefault();
-    const dock = $('.editor-dock');
-    const rect = dock.getBoundingClientRect();
-    dock.classList.add('dock-floating', 'dock-dragging');
-    dock.style.left = `${rect.left}px`;
-    dock.style.top = `${rect.top}px`;
-    updateDockEdgeClass(dock.dataset.edge || 'top');
-    state.dockDrag = { pointerId: event.pointerId, offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top };
-    if (event.currentTarget.setPointerCapture) event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function continueDockDrag(event) {
-    const drag = state.dockDrag;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    const dock = $('.editor-dock');
-    const rect = dock.getBoundingClientRect();
-    const left = Math.max(5, Math.min(window.innerWidth - rect.width - 5, event.clientX - drag.offsetX));
-    const top = Math.max(5, Math.min(window.innerHeight - rect.height - 5, event.clientY - drag.offsetY));
-    dock.style.left = `${left}px`;
-    dock.style.top = `${top}px`;
-  }
-
-  function finishDockDrag(event) {
-    const drag = state.dockDrag;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const dock = $('.editor-dock');
-    const rect = dock.getBoundingClientRect();
-    const x = event.clientX || rect.left + rect.width / 2;
-    const y = event.clientY || rect.top + rect.height / 2;
-    dock.classList.remove('dock-dragging');
-    state.dockDrag = null;
-    void snapDockToNearestEdge(x, y);
-  }
-
-  async function snapDockToNearestEdge(x, y) {
-    const dock = $('.editor-dock');
-    if (!dock) return;
-    const distances = { top: y, bottom: window.innerHeight - y, left: x, right: window.innerWidth - x };
-    const edge = Object.keys(distances).sort((a, b) => distances[a] - distances[b])[0];
-    const orientation = edge === 'left' || edge === 'right' ? 'vertical' : 'horizontal';
-    dockLayout.floating = true;
-    dockLayout.edge = edge;
-    dockLayout.orientation = orientation;
-    dock.classList.toggle('dock-vertical', orientation === 'vertical');
-    dock.classList.add('dock-floating');
-    dock.dataset.edge = edge;
-    updateDockEdgeClass(edge);
-    updateDockOrientationButton();
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    const newRect = dock.getBoundingClientRect();
-    await placeDock(edge, x - newRect.width / 2, y - newRect.height / 2, true);
-  }
-
-  async function placeDock(edge, left, top, persist = true) {
-    const dock = $('.editor-dock');
-    if (!dock) return;
-    const rect = dock.getBoundingClientRect();
-    const margin = 8;
-    let nextLeft = Number(left);
-    let nextTop = Number(top);
-    if (edge === 'left') nextLeft = margin;
-    if (edge === 'right') nextLeft = window.innerWidth - rect.width - margin;
-    if (edge === 'top') nextTop = margin;
-    if (edge === 'bottom') nextTop = window.innerHeight - rect.height - margin;
-    if (edge === 'top' || edge === 'bottom') nextLeft = Math.max(margin, Math.min(window.innerWidth - rect.width - margin, nextLeft));
-    else nextTop = Math.max(margin, Math.min(window.innerHeight - rect.height - margin, nextTop));
-    nextLeft = Math.max(margin, Math.min(window.innerWidth - rect.width - margin, nextLeft));
-    nextTop = Math.max(margin, Math.min(window.innerHeight - rect.height - margin, nextTop));
-    dock.style.left = `${nextLeft}px`;
-    dock.style.top = `${nextTop}px`;
-    dock.dataset.edge = edge;
-    updateDockEdgeClass(edge);
-    dockLayout.left = nextLeft;
-    dockLayout.top = nextTop;
-    if (persist) saveDockLayout();
-  }
-
-  function updateDockOrientationButton() {
-    const button = $('#toggleDockOrientation');
-    if (!button) return;
-    button.textContent = dockLayout.orientation === 'vertical' ? '↕' : '↔';
-    button.title = dockLayout.orientation === 'vertical' ? 'اجعل الشريط أفقيًا' : 'اجعل الشريط رأسيًا';
-    button.setAttribute('aria-label', button.title);
-  }
-
-  async function toggleDockOrientation() {
-    const dock = $('.editor-dock');
-    if (!dock) return;
-    const rect = dock.getBoundingClientRect();
-    const centerX = rect.left + rect.width / 2;
-    const centerY = rect.top + rect.height / 2;
-    const orientation = dockLayout.orientation === 'vertical' ? 'horizontal' : 'vertical';
-    const edge = orientation === 'vertical'
-      ? (centerX < window.innerWidth / 2 ? 'left' : 'right')
-      : (centerY < window.innerHeight / 2 ? 'top' : 'bottom');
-    dockLayout.floating = true;
-    dockLayout.orientation = orientation;
-    dockLayout.edge = edge;
-    dock.classList.add('dock-floating');
-    dock.classList.toggle('dock-vertical', orientation === 'vertical');
-    dock.dataset.edge = edge;
-    updateDockEdgeClass(edge);
-    updateDockOrientationButton();
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    await placeDock(edge, centerX - dock.getBoundingClientRect().width / 2, centerY - dock.getBoundingClientRect().height / 2);
-  }
-
-  function loadSmartShapeSetting() {
-    try { return localStorage.getItem('waraaq-smart-shapes') === 'true'; }
-    catch (error) { return false; }
-  }
-
-  function toggleSmartShapes() {
-    state.smartShapes = !state.smartShapes;
-    if (state.editor) state.editor.smartShapes = state.smartShapes;
-    const button = $('#smartShapes');
-    if (button) {
-      button.classList.toggle('active', state.smartShapes);
-      button.setAttribute('aria-pressed', String(state.smartShapes));
-      button.title = state.smartShapes ? 'تصحيح الأشكال مفعّل' : 'تصحيح الأشكال تلقائيًا';
-    }
-    try { localStorage.setItem('waraaq-smart-shapes', String(state.smartShapes)); } catch (error) { /* storage can be disabled */ }
-  }
-
-  function recognizeSmartShape(stroke, width, height) {
-    const points = stroke.points.map((point) => ({ x: point.x * width, y: point.y * height }));
-    if (points.length < 4) return null;
-    let pathLength = 0;
-    for (let index = 1; index < points.length; index += 1) pathLength += distance(points[index - 1], points[index]);
-    const endDistance = distance(points[0], points[points.length - 1]);
-    const closed = endDistance < Math.max(20, pathLength * .16) && pathLength > 70;
-    if (!closed && endDistance / Math.max(pathLength, 1) > .9) {
-      return { name: 'line', points: [normalizedPoint(points[0], width, height), normalizedPoint(points[points.length - 1], width, height)] };
-    }
-    if (!closed) return null;
-
-    const shapePoints = points.slice(0, -1);
-    const bounds = getPointBounds(shapePoints);
-    if (bounds.width < 18 || bounds.height < 18) return null;
-    const corners = findStrokeCorners(shapePoints);
-    if (corners.length === 3) {
-      const triangle = corners.map((corner) => normalizedPoint(corner.point, width, height));
-      triangle.push(triangle[0]);
-      return { name: 'triangle', points: triangle };
-    }
-    if (corners.length >= 3 && corners.length <= 6) {
-      const rectangle = fitRotatedRectangle(shapePoints, corners, width, height);
-      if (rectangle) return rectangle;
-    }
-
-    const cx = (bounds.minX + bounds.maxX) / 2;
-    const cy = (bounds.minY + bounds.maxY) / 2;
-    const aspect = bounds.width / bounds.height;
-    const circle = aspect > .86 && aspect < 1.16;
-    const radiusX = circle ? (bounds.width + bounds.height) / 4 : bounds.width / 2;
-    const radiusY = circle ? radiusX : bounds.height / 2;
-    const ellipse = [];
-    const segmentCount = 72;
-    for (let index = 0; index <= segmentCount; index += 1) {
-      const angle = index / segmentCount * Math.PI * 2;
-      ellipse.push({ x: (cx + Math.cos(angle) * radiusX) / width, y: (cy + Math.sin(angle) * radiusY) / height });
-    }
-    return { name: circle ? 'circle' : 'ellipse', points: ellipse };
-  }
-
-  function distance(first, second) { return Math.hypot(second.x - first.x, second.y - first.y); }
-
-  function normalizedPoint(point, width, height) { return { x: point.x / width, y: point.y / height }; }
-
-  function getPointBounds(points) {
-    const xs = points.map((point) => point.x);
-    const ys = points.map((point) => point.y);
-    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-    return { minX, maxX, minY, maxY, width: maxX - minX, height: maxY - minY };
-  }
-
-  function findStrokeCorners(points) {
-    const length = points.length;
-    const look = Math.max(2, Math.min(9, Math.round(length * .025)));
-    const sampleStep = Math.max(1, Math.floor(look / 2));
-    const rawCorners = [];
-    for (let index = 0; index < length; index += sampleStep) {
-      const before = points[(index - look + length) % length];
-      const middle = points[index];
-      const after = points[(index + look) % length];
-      const first = { x: middle.x - before.x, y: middle.y - before.y };
-      const second = { x: after.x - middle.x, y: after.y - middle.y };
-      const firstLength = Math.hypot(first.x, first.y), secondLength = Math.hypot(second.x, second.y);
-      if (firstLength < 1 || secondLength < 1) continue;
-      const cosine = Math.max(-1, Math.min(1, (first.x * second.x + first.y * second.y) / (firstLength * secondLength)));
-      const turn = Math.acos(cosine) * 180 / Math.PI;
-      if (turn > 42) rawCorners.push({ index, point: middle, turn });
-    }
-    const corners = [];
-    const mergeGap = look * 4;
-    rawCorners.forEach((candidate) => {
-      const previous = corners[corners.length - 1];
-      if (previous && candidate.index - previous.index < mergeGap) {
-        if (candidate.turn > previous.turn) corners[corners.length - 1] = candidate;
-      } else corners.push(candidate);
-    });
-    if (corners.length > 1 && (corners[0].index + length - corners[corners.length - 1].index) < mergeGap) {
-      if (corners[0].turn >= corners[corners.length - 1].turn) corners.pop();
-      else corners.shift();
-    }
-    return corners;
-  }
-
-  function fitRotatedRectangle(points, corners, canvasWidth, canvasHeight) {
-    const center = points.reduce((sum, point) => ({ x: sum.x + point.x / points.length, y: sum.y + point.y / points.length }), { x: 0, y: 0 });
-    let covarianceXX = 0, covarianceYY = 0, covarianceXY = 0;
-    points.forEach((point) => {
-      const dx = point.x - center.x, dy = point.y - center.y;
-      covarianceXX += dx * dx; covarianceYY += dy * dy; covarianceXY += dx * dy;
-    });
-    const angle = .5 * Math.atan2(2 * covarianceXY, covarianceXX - covarianceYY);
-    const ux = Math.cos(angle), uy = Math.sin(angle), vx = -uy, vy = ux;
-    const projected = points.map((point) => {
-      const dx = point.x - center.x, dy = point.y - center.y;
-      return { u: dx * ux + dy * uy, v: dx * vx + dy * vy };
-    });
-    const minU = Math.min(...projected.map((point) => point.u)), maxU = Math.max(...projected.map((point) => point.u));
-    const minV = Math.min(...projected.map((point) => point.v)), maxV = Math.max(...projected.map((point) => point.v));
-    let width = maxU - minU, height = maxV - minV;
-    if (Math.min(width, height) < 18) return null;
-    const square = Math.max(width, height) / Math.min(width, height) < 1.24;
-    if (square) width = height = (width + height) / 2;
-    const middleU = (minU + maxU) / 2, middleV = (minV + maxV) / 2;
-    const cornersUV = [[-1,-1],[1,-1],[1,1],[-1,1],[-1,-1]];
-    const rectangle = cornersUV.map(([sx, sy]) => {
-      const u = middleU + sx * width / 2, v = middleV + sy * height / 2;
-      return { x: (center.x + ux * u + vx * v) / canvasWidth, y: (center.y + uy * u + vy * v) / canvasHeight };
-    });
-    return { name: square ? 'square' : 'rectangle', points: rectangle };
-  }
-
-  function drawStrokeSegment(context, stroke, from, to, width, height) {
-    context.save();
-    context.globalCompositeOperation = stroke.mode === 'eraser' ? 'destination-out' : 'source-over';
-    context.globalAlpha = stroke.mode === 'highlighter' ? .29 : 1;
-    context.strokeStyle = stroke.mode === 'eraser' ? '#000000' : stroke.color;
-    context.fillStyle = stroke.mode === 'eraser' ? '#000000' : stroke.color;
-    context.lineWidth = Math.max(1.5, stroke.size * height);
-    context.lineCap = 'round';
-    context.lineJoin = 'round';
-    const fromX = from.x * width;
-    const fromY = from.y * height;
-    const toX = to.x * width;
-    const toY = to.y * height;
-    context.beginPath();
-    if (Math.hypot(toX - fromX, toY - fromY) < .5) {
-      context.arc(fromX, fromY, context.lineWidth / 2, 0, Math.PI * 2);
-      context.fill();
-    } else {
-      context.moveTo(fromX, fromY);
-      context.lineTo(toX, toY);
-      context.stroke();
-    }
-    context.restore();
-  }
-
-  function redrawEditorOverlay(pageNumber = state.editor.pageNumber, canvas = $(`.ink-canvas[data-page-number="${pageNumber}"]`)) {
-    const editor = state.editor;
-    if (!editor || !canvas) return;
-    const context = canvas.getContext('2d');
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    const strokes = editor.strokes.get(pageNumber) || [];
-    strokes.forEach((stroke) => {
-      for (let index = 0; index < stroke.points.length; index += 1) {
-        const point = stroke.points[index];
-        drawStrokeSegment(context, stroke, index ? stroke.points[index - 1] : point, point, canvas.width, canvas.height);
-      }
-    });
-  }
-
-  function undoDrawingStroke() {
-    const pageNumber = state.editor.viewMode === 'continuous' ? state.editor.pageNumber : (state.editor.activePageNumber || state.editor.pageNumber);
-    const strokes = currentStrokes(pageNumber);
-    if (strokes.length) { strokes.pop(); redrawEditorOverlay(pageNumber); }
-  }
-
-  function clearDrawingPage() {
-    const pageNumber = state.editor.viewMode === 'continuous' ? state.editor.pageNumber : (state.editor.activePageNumber || state.editor.pageNumber);
-    state.editor.strokes.set(pageNumber, []);
-    redrawEditorOverlay(pageNumber);
-  }
-
-  function editorStatus(message, kind = '') {
-    const element = $('#editorStatus');
-    if (!element) return;
-    element.className = `workspace-status visible ${kind}`;
-    element.innerHTML = kind === 'working' ? `<span class="spinner"></span>${escapeHtml(message)}` : escapeHtml(message);
-  }
-
-  async function saveDrawingEdits() {
-    const editor = state.editor;
-    const button = $('#saveDrawing');
-    if (!editor || !button) return;
-    button.disabled = true;
-    button.innerHTML = '<span class="spinner"></span> جاري حفظ التعديلات';
-    editorStatus('جاري إضافة العلامات إلى الملف…', 'working');
-    try {
-      const lib = requirePdfLib();
-      const output = await lib.PDFDocument.load(new Uint8Array(editor.sourceBytes.slice(0)), { updateMetadata: false });
-      for (let pageNumber = 1; pageNumber <= editor.pageCount; pageNumber += 1) {
-        const strokes = editor.strokes.get(pageNumber) || [];
-        if (!strokes.length) continue;
-        editorStatus(`جاري حفظ علامات الصفحة ${pageNumber} من ${editor.pageCount}…`, 'working');
-        const renderedPage = await editor.jsDocument.getPage(pageNumber);
-        const unitViewport = renderedPage.getViewport({ scale: 1 });
-        const page = output.getPage(pageNumber - 1);
-        const physicalWidth = page.getWidth();
-        const physicalHeight = page.getHeight();
-        const scale = Math.min(4, 3200 / Math.max(unitViewport.width, unitViewport.height));
-        const displayCanvas = document.createElement('canvas');
-        displayCanvas.width = Math.ceil(unitViewport.width * scale);
-        displayCanvas.height = Math.ceil(unitViewport.height * scale);
-        const displayContext = displayCanvas.getContext('2d');
-        strokes.forEach((stroke) => {
-          for (let index = 0; index < stroke.points.length; index += 1) {
-            const point = stroke.points[index];
-            drawStrokeSegment(displayContext, stroke, index ? stroke.points[index - 1] : point, point, displayCanvas.width, displayCanvas.height);
-          }
-        });
-        const rawCanvas = document.createElement('canvas');
-        rawCanvas.width = Math.ceil(physicalWidth * scale);
-        rawCanvas.height = Math.ceil(physicalHeight * scale);
-        const rawContext = rawCanvas.getContext('2d');
-        rawContext.translate(rawCanvas.width / 2, rawCanvas.height / 2);
-        rawContext.rotate(-(renderedPage.rotate || 0) * Math.PI / 180);
-        rawContext.drawImage(displayCanvas, -displayCanvas.width / 2, -displayCanvas.height / 2, displayCanvas.width, displayCanvas.height);
-        const png = await new Promise((resolve) => rawCanvas.toBlob(resolve, 'image/png'));
-        if (!png) throw new Error(`تعذر حفظ علامات الصفحة ${pageNumber}.`);
-        const image = await output.embedPng(new Uint8Array(await png.arrayBuffer()));
-        page.drawImage(image, { x: 0, y: 0, width: physicalWidth, height: physicalHeight });
-        displayCanvas.width = displayCanvas.height = 0;
-        rawCanvas.width = rawCanvas.height = 0;
-      }
-      const outputBytes = await output.save({ useObjectStreams: true });
-      const fileName = `${extensionless(editor.file.name)}-annotated.pdf`;
-      saveDownload(new Blob([outputBytes], { type: 'application/pdf' }), fileName);
-      editorStatus('تم حفظ الرسم داخل نسخة PDF وبدأ التنزيل.', 'success');
-      showToast('ملفك المعدّل جاهز للتحميل.');
-    } catch (error) {
-      console.error(error);
-      editorStatus(error && error.message ? error.message : 'تعذر حفظ التعديلات.', 'error');
-    } finally {
-      if ($('#saveDrawing')) {
-        button.disabled = false;
-        button.innerHTML = 'حفظ وتنزيل PDF <span>↓</span>';
-      }
-    }
-  }
-
-  async function performAction() {
-    const runButton = $('#runTool');
-    runButton.disabled = true;
-    runButton.innerHTML = '<span class="spinner"></span> جاري التجهيز';
-    status('جاري معالجة الملف على جهازك…', 'working');
-    try {
-      const outputs = await processSelectedTool();
-      status(outputs.message || 'تم تجهيز الملف بنجاح، وبدأ التنزيل.', 'success');
-      outputs.files.forEach((item) => saveDownload(item.blob, item.name));
-      if (outputs.toast) showToast(outputs.toast);
-    } catch (error) {
-      console.error(error);
-      status(error && error.message ? error.message : 'حدثت مشكلة أثناء معالجة الملف.', 'error');
-    } finally {
-      if ($('#runTool')) {
-        runButton.disabled = false;
-        runButton.innerHTML = `${toolInfo[state.tool].button}<span>←</span>`;
-      }
-    }
-  }
-
-  async function processSelectedTool() {
-    const lib = requirePdfLib();
-    const id = state.tool;
-    const file = state.files[0];
-    const base = extensionless(file.name);
-    if (id === 'merge') {
-      const merged = await lib.PDFDocument.create();
-      for (const sourceFile of state.files) {
-        const source = await readPdf(sourceFile);
-        const pages = await merged.copyPages(source, source.getPageIndices());
-        pages.forEach((page) => merged.addPage(page));
-      }
-      return { files: [{ name: 'merged.pdf', blob: new Blob([await merged.save()], { type: 'application/pdf' }) }] };
-    }
-    if (id === 'images') return makePdfFromImages();
-    if (id === 'text') return extractText(file, base);
-    if (id === 'pdfImages') return convertPdfToImages(file, base);
-    if (id === 'compress') return compressPdf(file, base);
-
-    const pdf = await readPdf(file);
-    const pageCount = pdf.getPageCount();
-    if (id === 'split') {
-      const selected = parsePages($('#pageRange').value, pageCount);
-      const output = await lib.PDFDocument.create();
-      (await output.copyPages(pdf, selected)).forEach((page) => output.addPage(page));
-      return { files: [{ name: `${base}-pages.pdf`, blob: new Blob([await output.save()], { type: 'application/pdf' }) }] };
-    }
-    if (id === 'delete') {
-      const selected = parsePages($('#pageRange').value, pageCount);
-      if (selected.length >= pageCount) throw new Error('لا يمكن حذف كل الصفحات؛ يجب أن يبقى في الملف صفحة واحدة على الأقل.');
-      selected.sort((a, b) => b - a).forEach((index) => pdf.removePage(index));
-    }
-    if (id === 'rotate') {
-      const angle = Number($('#rotation').value);
-      pdf.getPages().forEach((page) => page.setRotation(lib.degrees((page.getRotation().angle + angle) % 360)));
-    }
-    if (id === 'reorder') {
-      const requested = parsePages($('#pageRange').value, pageCount);
-      const order = requested.concat(pdf.getPageIndices().filter((index) => !requested.includes(index)));
-      const reordered = await lib.PDFDocument.create();
-      (await reordered.copyPages(pdf, order)).forEach((page) => reordered.addPage(page));
-      return { files: [{ name: `${base}-reordered.pdf`, blob: new Blob([await reordered.save()], { type: 'application/pdf' }) }] };
-    }
-    if (id === 'sign') {
-      const pageNumber = Math.max(1, Number($('#signPage').value || 1));
-      if (pageNumber > pageCount) throw new Error(`الملف يحتوي على ${pageCount} صفحات فقط.`);
-      const image = await pdf.embedPng(signatureCanvas.toDataURL('image/png'));
-      const page = pdf.getPage(pageNumber - 1);
-      const width = Math.min(180, page.getWidth() * .3);
-      const height = width * image.height / image.width;
-      page.drawImage(image, { x: page.getWidth() - width - 38, y: 34, width, height });
-    }
-    if (id === 'watermark') {
-      const text = $('#watermarkText').value.trim();
-      if (!text) throw new Error('اكتب نص العلامة المائية.');
-      await addWatermark(pdf, text, $('#watermarkColor').value, Number($('#watermarkOpacity').value));
-    }
-    if (id === 'pageNumbers') {
-      const font = await pdf.embedFont(lib.StandardFonts.Helvetica);
-      const start = Math.max(1, Number($('#startingNumber').value || 1));
-      pdf.getPages().forEach((page, index) => {
-        const label = String(start + index);
-        const size = 10;
-        const textWidth = font.widthOfTextAtSize(label, size);
-        page.drawText(label, { x: (page.getWidth() - textWidth) / 2, y: 18, size, font, color: lib.rgb(.38, .42, .49) });
+function drawPageAnnotations(canvas, viewport, outputScale, pageNumber, origin) {
+  const context = canvas.getContext('2d');
+  context.setTransform(outputScale, 0, 0, outputScale, 0, 0);
+  context.clearRect(0, 0, viewport.width, viewport.height);
+  const annotations = state.annotations.get(pageNumber) || [];
+  for (const annotation of annotations) {
+    if (annotation.type === 'path') {
+      if (!annotation.points.length) continue;
+      context.save();
+      context.globalAlpha = annotation.kind === 'highlight' ? 0.34 : 1;
+      context.strokeStyle = annotation.color;
+      context.fillStyle = annotation.color;
+      context.lineWidth = annotation.width * viewport.scale;
+      context.lineCap = 'round';
+      context.lineJoin = 'round';
+      const first = viewport.convertToViewportPoint(annotation.points[0].x + origin[0], annotation.points[0].y + origin[1]);
+      context.beginPath();
+      traceSmoothPath(context, annotation.points, (point) => {
+        const mapped = viewport.convertToViewportPoint(point.x + origin[0], point.y + origin[1]);
+        return { x: mapped[0], y: mapped[1] };
       });
-    }
-    const suffix = { delete: 'edited', rotate: 'rotated', sign: 'signed', watermark: 'watermarked', pageNumbers: 'numbered' }[id] || 'edited';
-    return { files: [{ name: `${base}-${suffix}.pdf`, blob: new Blob([await pdf.save()], { type: 'application/pdf' }) }] };
-  }
-
-  async function addWatermark(pdf, text, colorHex, opacity) {
-    const [red, green, blue] = colorHex.match(/[0-9a-f]{2}/gi).map((part) => parseInt(part, 16) / 255);
-    for (const page of pdf.getPages()) {
-      const width = page.getWidth();
-      const height = page.getHeight();
-      const ratio = Math.min(2, 1400 / Math.max(width, height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.ceil(width * ratio);
-      canvas.height = Math.ceil(height * ratio);
-      const context = canvas.getContext('2d');
-      context.translate(canvas.width / 2, canvas.height / 2);
-      context.rotate(-Math.PI / 5);
-      context.direction = 'rtl';
-      context.textAlign = 'center';
-      context.textBaseline = 'middle';
-      context.font = `700 ${Math.max(24, canvas.width * .075)}px "IBM Plex Sans Arabic", Arial, sans-serif`;
-      context.fillStyle = `rgba(${Math.round(red * 255)}, ${Math.round(green * 255)}, ${Math.round(blue * 255)}, ${opacity})`;
-      context.fillText(text, 0, 0, canvas.width * .88);
-      const image = await pdf.embedPng(canvas.toDataURL('image/png'));
-      page.drawImage(image, { x: 0, y: 0, width, height });
-    }
-  }
-
-  async function makePdfFromImages() {
-    const lib = requirePdfLib();
-    const output = await lib.PDFDocument.create();
-    for (const file of state.files) {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const image = file.type === 'image/png' ? await output.embedPng(bytes) : await output.embedJpg(bytes);
-      const scale = Math.min(1, 2400 / Math.max(image.width, image.height));
-      const width = image.width * scale;
-      const height = image.height * scale;
-      const page = output.addPage([width, height]);
-      page.drawImage(image, { x: 0, y: 0, width, height });
-    }
-    return { files: [{ name: 'images-to-pdf.pdf', blob: new Blob([await output.save()], { type: 'application/pdf' }) }] };
-  }
-
-  async function getPdfJsDocument(file) {
-    const engine = requirePdfJs();
-    return engine.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-  }
-
-  async function extractText(file, base) {
-    const pdf = await getPdfJsDocument(file);
-    const chunks = [];
-    for (let number = 1; number <= pdf.numPages; number += 1) {
-      const page = await pdf.getPage(number);
-      const content = await page.getTextContent();
-      let line = '';
-      for (const item of content.items) {
-        if (!item.str) continue;
-        line += item.str;
-        line += item.hasEOL ? '\n' : ' ';
+      if (annotation.points.length === 1) {
+        context.arc(first[0], first[1], Math.max(1, context.lineWidth / 2), 0, Math.PI * 2);
+        context.fill();
+      } else context.stroke();
+      context.restore();
+    } else if (annotation.type === 'shape') {
+      context.save();
+      context.globalAlpha = 1;
+      context.strokeStyle = annotation.color;
+      context.lineWidth = annotation.width * viewport.scale;
+      context.lineCap = 'round';
+      context.lineJoin = 'round';
+      context.beginPath();
+      if (annotation.shape === 'rect') {
+        const corners = [
+          [annotation.x, annotation.y],
+          [annotation.x + annotation.shapeWidth, annotation.y],
+          [annotation.x + annotation.shapeWidth, annotation.y + annotation.shapeHeight],
+          [annotation.x, annotation.y + annotation.shapeHeight],
+        ].map(([x, y]) => viewport.convertToViewportPoint(x + origin[0], y + origin[1]));
+        context.moveTo(corners[0][0], corners[0][1]);
+        corners.slice(1).forEach((corner) => context.lineTo(corner[0], corner[1]));
+        context.closePath();
+      } else {
+        const center = viewport.convertToViewportPoint(annotation.x + (annotation.shapeWidth / 2) + origin[0], annotation.y + (annotation.shapeHeight / 2) + origin[1]);
+        const xAxis = viewport.convertToViewportPoint(annotation.x + annotation.shapeWidth + origin[0], annotation.y + (annotation.shapeHeight / 2) + origin[1]);
+        const angle = Math.atan2(xAxis[1] - center[1], xAxis[0] - center[0]);
+        context.translate(center[0], center[1]);
+        context.rotate(angle);
+        context.ellipse(0, 0, annotation.shapeWidth * viewport.scale / 2, annotation.shapeHeight * viewport.scale / 2, 0, 0, Math.PI * 2);
       }
-      chunks.push(`--- الصفحة ${number} ---\n${line.trim()}`);
+      context.stroke();
+      context.restore();
+    } else if (annotation.type === 'text') {
+      const anchor = viewport.convertToViewportPoint(annotation.x + origin[0], annotation.y + origin[1]);
+      const angle = Math.atan2(viewport.transform[1], viewport.transform[0]);
+      context.save();
+      context.translate(anchor[0], anchor[1]);
+      context.rotate(angle);
+      context.fillStyle = annotation.color;
+      context.font = `${annotation.size * viewport.scale}px "IBM Plex Sans Arabic", Arial, sans-serif`;
+      context.direction = 'rtl';
+      context.textAlign = 'right';
+      context.textBaseline = 'alphabetic';
+      annotation.text.split('\n').forEach((line, index) => context.fillText(line, 0, index * annotation.size * viewport.scale * 1.28));
+      context.restore();
     }
-    return { files: [{ name: `${base}.txt`, blob: new Blob([chunks.join('\n\n')], { type: 'text/plain;charset=utf-8' }) }] };
   }
+}
 
-  async function convertPdfToImages(file, base) {
-    const Zip = window.JSZip;
-    if (!Zip) throw new Error('تعذر تحميل أداة تجميع الصور. حدّث الصفحة وحاول مرة أخرى.');
-    const pdf = await getPdfJsDocument(file);
-    const range = $('#pageRange').value;
-    const pages = parsePages(range, pdf.numPages, true);
-    const zip = new Zip();
-    for (let index = 0; index < pages.length; index += 1) {
-      status(`جاري تحويل الصفحة ${index + 1} من ${pages.length}…`, 'working');
-      const page = await pdf.getPage(pages[index] + 1);
-      const viewport = page.getViewport({ scale: 1.7 });
-      const scale = Math.min(1, 2000 / Math.max(viewport.width, viewport.height));
-      const finalViewport = page.getViewport({ scale: 1.7 * scale });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.ceil(finalViewport.width);
-      canvas.height = Math.ceil(finalViewport.height);
-      await page.render({ canvasContext: canvas.getContext('2d'), viewport: finalViewport }).promise;
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-      if (!blob) throw new Error('تعذر إنشاء صورة لإحدى الصفحات.');
-      const pageLabel = String(pages[index] + 1).padStart(3, '0');
-      zip.file(`page-${pageLabel}.png`, blob);
-      canvas.width = 0;
-      canvas.height = 0;
-    }
-    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-    return { files: [{ name: `${base}-images.zip`, blob }], message: 'تم تجهيز الصور في ملف ZIP وبدأ التنزيل.' };
-  }
-
-  async function compressPdf(file, base) {
-    const lib = requirePdfLib();
-    const source = await getPdfJsDocument(file);
-    const output = await lib.PDFDocument.create();
-    const quality = Number($('#quality').value);
-    const maxSide = quality < .6 ? 1250 : quality < .8 ? 1750 : 2200;
-    for (let number = 1; number <= source.numPages; number += 1) {
-      status(`جاري ضغط الصفحة ${number} من ${source.numPages}…`, 'working');
-      const page = await source.getPage(number);
-      const sourceViewport = page.getViewport({ scale: 1 });
-      const scale = Math.min(quality < .6 ? 1.15 : quality < .8 ? 1.5 : 1.9, maxSide / Math.max(sourceViewport.width, sourceViewport.height));
-      const viewport = page.getViewport({ scale });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
-      if (!blob) throw new Error('تعذر ضغط إحدى الصفحات.');
-      const image = await output.embedJpg(new Uint8Array(await blob.arrayBuffer()));
-      const outputPage = output.addPage([sourceViewport.width, sourceViewport.height]);
-      outputPage.drawImage(image, { x: 0, y: 0, width: sourceViewport.width, height: sourceViewport.height });
-      canvas.width = 0;
-      canvas.height = 0;
-    }
-    const bytes = await output.save({ useObjectStreams: true });
-    return { files: [{ name: `${base}-compressed.pdf`, blob: new Blob([bytes], { type: 'application/pdf' }) }], message: 'تم ضغط الملف وبدأ التنزيل. راجع حجم النسخة الجديدة قبل حذف الأصل.' };
-  }
-
-  function openSignature() {
-    signatureModal.hidden = false;
-    state.drawing = false;
-    state.hasInk = false;
-    signatureContext.clearRect(0, 0, signatureCanvas.width, signatureCanvas.height);
-    signatureContext.lineWidth = 4;
-    signatureContext.lineCap = 'round';
-    signatureContext.lineJoin = 'round';
-    signatureContext.strokeStyle = '#243852';
-    $('#signPage').focus();
-  }
-
-  function canvasPoint(event) {
-    const bounds = signatureCanvas.getBoundingClientRect();
-    return { x: (event.clientX - bounds.left) * signatureCanvas.width / bounds.width, y: (event.clientY - bounds.top) * signatureCanvas.height / bounds.height };
-  }
-
-  signatureCanvas.addEventListener('pointerdown', (event) => {
+function bindAnnotationCanvas(canvas, viewport, origin, pageNumber) {
+  canvas.classList.toggle('tool-active', Boolean(state.activeTool));
+  canvas.style.pointerEvents = state.activeTool ? 'auto' : 'none';
+  canvas.style.cursor = state.activeTool === 'text' ? 'text' : (state.activeTool ? 'crosshair' : 'default');
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!state.activeTool) return;
     event.preventDefault();
-    signatureCanvas.setPointerCapture(event.pointerId);
-    const point = canvasPoint(event);
-    signatureContext.beginPath();
-    signatureContext.moveTo(point.x, point.y);
-    state.drawing = true;
-    state.hasInk = true;
-  });
-  signatureCanvas.addEventListener('pointermove', (event) => {
-    if (!state.drawing) return;
-    const point = canvasPoint(event);
-    signatureContext.lineTo(point.x, point.y);
-    signatureContext.stroke();
-  });
-  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => signatureCanvas.addEventListener(name, () => { state.drawing = false; }));
-  $('#clearSignature').addEventListener('click', () => { signatureContext.clearRect(0, 0, signatureCanvas.width, signatureCanvas.height); state.hasInk = false; });
-  $('#applySignature').addEventListener('click', async () => {
-    if (!state.hasInk) { showToast('ارسم التوقيع قبل إضافته.'); return; }
-    signatureModal.hidden = true;
-    state.signatureReady = true;
-    await performAction();
-  });
-  $('.modal-close').addEventListener('click', () => { signatureModal.hidden = true; });
-  signatureModal.addEventListener('click', (event) => { if (event.target === signatureModal) signatureModal.hidden = true; });
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    signatureModal.hidden = true;
-    if (workspace.classList.contains('editor-fullscreen')) {
-      workspace.classList.remove('editor-fullscreen');
-      syncFullscreenButton();
-      renderEditorPage({ preserveScroll: true });
-    }
-  });
-
-  $$('.tool-card, .quick-tool').forEach((card) => card.addEventListener('click', () => openTool(card.dataset.tool)));
-  $$('.category-tab').forEach((tab) => tab.addEventListener('click', () => {
-    state.category = tab.dataset.category;
-    $$('.category-tab').forEach((item) => { const active = item === tab; item.classList.toggle('active', active); item.setAttribute('aria-selected', String(active)); });
-    filterTools();
-  }));
-  searchInput.addEventListener('input', filterTools);
-  function filterTools() {
-    const query = searchInput.value.trim().toLocaleLowerCase('ar');
-    let visible = 0;
-    $$('.tool-card').forEach((card) => {
-      const categoryMatch = state.category === 'all' || card.dataset.category === state.category;
-      const text = `${card.textContent} ${card.dataset.search}`.toLocaleLowerCase('ar');
-      const searchMatch = !query || text.includes(query);
-      card.hidden = !(categoryMatch && searchMatch);
-      if (!card.hidden) visible += 1;
-    });
-    emptySearch.hidden = visible > 0;
-  }
-
-  const menuToggle = $('.menu-toggle');
-  menuToggle.addEventListener('click', () => {
-    const open = $('.main-nav').classList.toggle('open');
-    menuToggle.setAttribute('aria-expanded', String(open));
-  });
-  $$('.main-nav a').forEach((link) => link.addEventListener('click', () => { $('.main-nav').classList.remove('open'); menuToggle.setAttribute('aria-expanded', 'false'); }));
-
-  document.addEventListener('fullscreenchange', handleFullscreenChange);
-  let editorResizeTimer;
-  window.addEventListener('resize', () => {
-    if (!state.editor) return;
-    window.clearTimeout(editorResizeTimer);
-    editorResizeTimer = window.setTimeout(() => {
-      const editor = state.editor;
-      const stage = $('#editorStage');
-      if (!editor || !stage) return;
-      const widthChanged = Math.abs(stage.clientWidth - (editor.lastStageWidth || 0)) > 2;
-      const heightChanged = Math.abs(stage.clientHeight - (editor.lastStageHeight || 0)) > 2;
-      if (!widthChanged && !heightChanged) return;
-      if (dockLayout.floating) void placeDock(dockLayout.edge, dockLayout.left, dockLayout.top, false);
-      renderEditorPage({ preserveScroll: true }).catch((error) => editorStatus(error.message || 'تعذر تحديث عرض الملف.', 'error'));
-    }, 160);
-  });
-
-  const themeToggle = $('.theme-toggle');
-  function applyTheme(theme, persist = false) {
-    const dark = theme === 'dark';
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    themeToggle.querySelector('.theme-glyph').textContent = dark ? '☀' : '☾';
-    themeToggle.setAttribute('aria-label', dark ? 'التبديل إلى الوضع الفاتح' : 'التبديل إلى الوضع الداكن');
-    document.querySelector('meta[name="theme-color"]').content = dark ? '#101827' : '#f7f8fa';
-    if (persist) {
-      try { localStorage.setItem('waraaq-theme', dark ? 'dark' : 'light'); } catch (error) { /* storage can be disabled */ }
-    }
-  }
-  let initialTheme = 'light';
-  try { initialTheme = localStorage.getItem('waraaq-theme') || 'light'; } catch (error) { /* storage can be disabled */ }
-  applyTheme(initialTheme);
-  themeToggle.addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true));
-
-  const installButton = $('#installAppButton');
-  let pendingInstallPrompt = null;
-  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-  if (isStandalone) installButton.hidden = true;
-  window.addEventListener('beforeinstallprompt', (event) => {
-    event.preventDefault();
-    pendingInstallPrompt = event;
-  });
-  window.addEventListener('appinstalled', () => {
-    pendingInstallPrompt = null;
-    installButton.hidden = true;
-    showToast('تم تثبيت ورّاق كتطبيق مستقل.');
-  });
-  installButton.addEventListener('click', async () => {
-    if (!pendingInstallPrompt) {
-      const isSafari = /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg/.test(navigator.userAgent);
-      showToast(isSafari ? 'على Mac اختر ملف ← إضافة إلى Dock، وعلى iPhone/iPad اختر مشاركة ← إضافة إلى الشاشة الرئيسية.' : 'افتح قائمة المتصفح واختر تثبيت التطبيق أو إضافته إلى الشاشة الرئيسية.');
+    const point = pdfPointFromPointer(event, canvas, viewport, origin);
+    if (state.activeTool === 'text') {
+      state.pendingTextPoint = point;
+      state.pendingTextPage = pageNumber;
+      $('#text-page-label').textContent = pageNumber.toLocaleString('ar-EG');
+      $('#text-dialog').showModal();
+      requestAnimationFrame(() => $('#placed-text').focus());
       return;
     }
-    pendingInstallPrompt.prompt();
-    await pendingInstallPrompt.userChoice;
-    pendingInstallPrompt = null;
+    canvas.setPointerCapture(event.pointerId);
+    if (state.activeTool === 'erase') {
+      state.activeStroke = { kind: 'eraser' };
+      eraseAnnotationsAt(pageNumber, point);
+      return;
+    }
+    const kind = state.activeTool;
+    const stroke = {
+      type: 'path',
+      kind,
+      color: state.colors[kind],
+      width: kind === 'highlight' ? 16 : Number($('#pen-size').value),
+      points: [point],
+    };
+    pageAnnotationList(pageNumber).push(stroke);
+    state.activeStroke = stroke;
+    drawPageAnnotations(canvas, viewport, canvas.width / Math.max(1, viewport.width), pageNumber, origin);
+    updateAnnotationControls();
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (!state.activeStroke) return;
+    if (state.activeStroke.kind === 'eraser') {
+      eraseAnnotationsAt(pageNumber, pdfPointFromPointer(event, canvas, viewport, origin));
+      return;
+    }
+    const coalesced = event.getCoalescedEvents ? event.getCoalescedEvents() : [event];
+    let changed = false;
+    for (const sample of coalesced) {
+      const point = pdfPointFromPointer(sample, canvas, viewport, origin);
+      const previous = state.activeStroke.points[state.activeStroke.points.length - 1];
+      if (Math.hypot(point.x - previous.x, point.y - previous.y) < 0.25) continue;
+      state.activeStroke.points.push(point);
+      changed = true;
+    }
+    if (!changed) return;
+    drawPageAnnotations(canvas, viewport, canvas.width / Math.max(1, viewport.width), pageNumber, origin);
+  });
+  const finishStroke = (event) => {
+    const stroke = state.activeStroke;
+    if (!stroke) return;
+    state.activeStroke = null;
+    if (stroke.kind === 'eraser') return;
+    if (event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+      const point = pdfPointFromPointer(event, canvas, viewport, origin);
+      const previous = stroke.points[stroke.points.length - 1];
+      if (Math.hypot(point.x - previous.x, point.y - previous.y) > 0.25) stroke.points.push(point);
+    }
+    if (state.shapeAssist && stroke.kind === 'draw') {
+      const shape = recognizeShape(stroke);
+      if (shape?.type === 'shape') {
+        const list = pageAnnotationList(pageNumber);
+        const index = list.indexOf(stroke);
+        if (index >= 0) list[index] = shape;
+        showToast(shape.shape === 'rect' ? 'تم ضبط الرسم إلى مستطيل.' : 'تم ضبط الرسم إلى شكل بيضاوي.');
+      } else if (shape?.type === 'unrecognized') {
+        showToast('لم أتعرف على الشكل؛ حاول إغلاق الرسم أكثر ورسم أضلاعه بوضوح.');
+      }
+    }
+    drawPageAnnotations(canvas, viewport, canvas.width / Math.max(1, viewport.width), pageNumber, origin);
+    updateAnnotationControls();
+  };
+  canvas.addEventListener('pointerup', finishStroke);
+  canvas.addEventListener('pointercancel', finishStroke);
+  canvas.addEventListener('lostpointercapture', finishStroke);
+}
+
+function changePage(nextPage) {
+  if (!state.pdfDoc) return;
+  const page = Math.min(state.pageCount, Math.max(1, Math.trunc(Number(nextPage) || 1)));
+  if (page === state.page) return;
+  state.page = page;
+  updatePageLabels();
+  const slot = state.pageSlots.get(page);
+  if (slot) slot.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
+  if (state.autoFit) fitPage();
+  else renderCurrentPage();
+}
+
+function changeZoom(delta) {
+  if (!state.pdfDoc) return;
+  const previousZoom = state.zoom;
+  state.autoFit = false;
+  const next = Math.round((state.zoom + delta) * 100) / 100;
+  state.zoom = Math.min(5, Math.max(0.35, next));
+  scalePageSlotPlaceholders(state.zoom / previousZoom);
+  rerenderVisiblePages();
+}
+
+async function fitPage() {
+  if (!state.pdfDoc) return;
+  const previousZoom = state.zoom;
+  state.autoFit = true;
+  try {
+    const page = await state.pdfDoc.getPage(state.page);
+    state.zoom = computeFitScale(page.getViewport({ scale: 1, rotation: state.rotation }));
+  } catch (error) {
+    console.error(error);
+    state.zoom = Math.min(1, state.zoom);
+  }
+  scalePageSlotPlaceholders(state.zoom / previousZoom);
+  rerenderVisiblePages();
+}
+
+function clampZoom(value) {
+  return Math.round(Math.min(5, Math.max(0.35, value)) * 100) / 100;
+}
+
+function setZoomPreview(zoom, origin) {
+  const value = clampZoom(zoom);
+  const ratio = value / Math.max(0.01, state.zoom);
+  for (const layer of $$('.page-layer')) {
+    if (!layer.dataset.zoomOriginX) {
+      const rect = layer.getBoundingClientRect();
+      layer.dataset.zoomOriginX = String(Math.min(100, Math.max(0, ((origin.clientX - rect.left) / rect.width) * 100)));
+      layer.dataset.zoomOriginY = String(Math.min(100, Math.max(0, ((origin.clientY - rect.top) / rect.height) * 100)));
+    }
+    layer.style.transformOrigin = `${layer.dataset.zoomOriginX}% ${layer.dataset.zoomOriginY}%`;
+    layer.style.transform = `scale(${ratio})`;
+  }
+  $('#zoom-value').textContent = `${Math.round(value * 100)}%`;
+}
+
+function zoomOriginAt(clientX, clientY) {
+  return { clientX, clientY };
+}
+
+function commitGestureZoom(gesture) {
+  if (!gesture) return;
+  const previousZoom = state.zoom;
+  state.zoom = clampZoom(gesture.currentZoom);
+  state.autoFit = false;
+  $('#zoom-value').textContent = `${Math.round(state.zoom * 100)}%`;
+  scalePageSlotPlaceholders(state.zoom / previousZoom);
+  rerenderVisiblePages();
+}
+
+function touchDistance(first, second) {
+  return Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY);
+}
+
+function wireZoomGestures() {
+  const stage = $('#document-stage');
+  stage.addEventListener('touchstart', (event) => {
+    if (!state.pdfDoc || state.activeTool || event.touches.length !== 2) return;
+    event.preventDefault();
+    const [first, second] = event.touches;
+    const centerX = (first.clientX + second.clientX) / 2;
+    const centerY = (first.clientY + second.clientY) / 2;
+    state.touchZoom = {
+      startDistance: Math.max(1, touchDistance(first, second)),
+      startZoom: state.zoom,
+      currentZoom: state.zoom,
+      origin: zoomOriginAt(centerX, centerY),
+    };
+    state.autoFit = false;
+  }, { passive: false });
+
+  stage.addEventListener('touchmove', (event) => {
+    if (!state.touchZoom || event.touches.length !== 2) return;
+    event.preventDefault();
+    const nextZoom = state.touchZoom.startZoom * (touchDistance(event.touches[0], event.touches[1]) / state.touchZoom.startDistance);
+    state.touchZoom.currentZoom = clampZoom(nextZoom);
+    setZoomPreview(state.touchZoom.currentZoom, state.touchZoom.origin);
+  }, { passive: false });
+
+  const finishTouchZoom = () => {
+    if (!state.touchZoom) return;
+    const gesture = state.touchZoom;
+    state.touchZoom = null;
+    if (Math.abs(gesture.currentZoom - gesture.startZoom) > 0.015) commitGestureZoom(gesture);
+  };
+  stage.addEventListener('touchend', finishTouchZoom, { passive: true });
+  stage.addEventListener('touchcancel', finishTouchZoom, { passive: true });
+
+  stage.addEventListener('wheel', (event) => {
+    if (!state.pdfDoc || (!event.ctrlKey && !event.metaKey)) return;
+    event.preventDefault();
+    if (!state.wheelZoom) {
+      state.wheelZoom = {
+        startZoom: state.zoom,
+        currentZoom: state.zoom,
+        origin: zoomOriginAt(event.clientX, event.clientY),
+      };
+      state.autoFit = false;
+    }
+    state.wheelZoom.currentZoom = clampZoom(state.wheelZoom.currentZoom * Math.exp(-event.deltaY * 0.002));
+    setZoomPreview(state.wheelZoom.currentZoom, state.wheelZoom.origin);
+    window.clearTimeout(state.zoomTimer);
+    state.zoomTimer = window.setTimeout(() => {
+      const gesture = state.wheelZoom;
+      state.wheelZoom = null;
+      commitGestureZoom(gesture);
+    }, 140);
+  }, { passive: false });
+}
+
+async function getPdfLib() {
+  try {
+    return await loadPdfLib();
+  } catch (error) {
+    showToast(error.message || 'تعذّر تحميل أدوات PDF.');
+    throw error;
+  }
+}
+
+function fileNameFor(outputName) {
+  return outputName.toLowerCase().endsWith('.pdf') ? outputName : `${outputName}.pdf`;
+}
+
+function outputName(suffix) {
+  const base = state.currentName.replace(/\.pdf$/i, '');
+  return fileNameFor(`${base}-${suffix}`);
+}
+
+async function burnAnnotations(output, pageMap = null) {
+  const entries = [...state.annotations.entries()].filter(([, annotations]) => annotations.length);
+  if (!entries.length) return;
+  for (const [sourcePageNumber, annotations] of entries) {
+    const targetIndex = pageMap ? pageMap.get(sourcePageNumber) : sourcePageNumber - 1;
+    if (targetIndex === undefined || targetIndex < 0 || targetIndex >= output.getPageCount()) continue;
+    const page = output.getPage(targetIndex);
+    const { width, height } = page.getSize();
+    const rasterScale = Math.min(3, Math.sqrt(12_000_000 / Math.max(1, width * height)));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(width * rasterScale));
+    canvas.height = Math.max(1, Math.ceil(height * rasterScale));
+    const context = canvas.getContext('2d');
+    context.scale(rasterScale, rasterScale);
+    for (const annotation of annotations) {
+      if (annotation.type === 'path') {
+        if (!annotation.points.length) continue;
+        context.save();
+        context.globalAlpha = annotation.kind === 'highlight' ? 0.34 : 1;
+        context.strokeStyle = annotation.color;
+        context.fillStyle = annotation.color;
+        context.lineWidth = annotation.width;
+        context.lineCap = 'round';
+        context.lineJoin = 'round';
+        context.beginPath();
+        traceSmoothPath(context, annotation.points, (point) => ({ x: point.x, y: height - point.y }));
+        if (annotation.points.length === 1) {
+          context.arc(annotation.points[0].x, height - annotation.points[0].y, Math.max(1, annotation.width / 2), 0, Math.PI * 2);
+          context.fill();
+        } else context.stroke();
+        context.restore();
+      } else if (annotation.type === 'shape') {
+        context.save();
+        context.strokeStyle = annotation.color;
+        context.lineWidth = annotation.width;
+        context.lineCap = 'round';
+        context.lineJoin = 'round';
+        if (annotation.shape === 'rect') {
+          context.strokeRect(annotation.x, height - annotation.y - annotation.shapeHeight, annotation.shapeWidth, annotation.shapeHeight);
+        } else {
+          context.beginPath();
+          context.ellipse(
+            annotation.x + annotation.shapeWidth / 2,
+            height - annotation.y - annotation.shapeHeight / 2,
+            annotation.shapeWidth / 2,
+            annotation.shapeHeight / 2,
+            0,
+            0,
+            Math.PI * 2,
+          );
+          context.stroke();
+        }
+        context.restore();
+      } else if (annotation.type === 'text') {
+        context.save();
+        context.fillStyle = annotation.color;
+        context.font = `${annotation.size}px "IBM Plex Sans Arabic", Arial, sans-serif`;
+        context.direction = 'rtl';
+        context.textAlign = 'right';
+        context.textBaseline = 'alphabetic';
+        annotation.text.split('\n').forEach((line, index) => {
+          context.fillText(line, annotation.x, height - annotation.y + (index * annotation.size * 1.28));
+        });
+        context.restore();
+      }
+    }
+    const image = await output.embedPng(canvas.toDataURL('image/png'));
+    page.drawImage(image, { x: 0, y: 0, width, height });
+  }
+}
+
+function downloadBytes(bytes, name, type = 'application/pdf') {
+  const blob = new Blob([bytes], { type });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = name;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 20000);
+}
+
+async function showGeneratedPdf(bytes, name, options = {}) {
+  const file = new File([bytes], name, { type: 'application/pdf' });
+  await loadDocument(bytes, name, { file, remember: true, startPage: options.startPage || 1 });
+  if (options.download) downloadBytes(bytes, name);
+}
+
+async function saveAnnotations(options = {}) {
+  if (!state.pdfDoc || !state.pdfBytes) return showToast('افتح ملف PDF أولًا.');
+  if (!state.annotations.size) {
+    if (options.download) downloadBytes(state.pdfBytes, state.currentName);
+    return;
+  }
+  try {
+    const pageNumber = state.page;
+    setStageStatus('جارٍ حفظ الرسم والنص…');
+    const { PDFDocument } = await getPdfLib();
+    const output = await PDFDocument.load(state.pdfBytes);
+    await burnAnnotations(output);
+    const bytes = await output.save();
+    const name = outputName('معدّل');
+    await showGeneratedPdf(bytes, name, { startPage: pageNumber, download: options.download !== false });
+    showToast(options.download === false ? 'تم حفظ التعديلات في نسخة جديدة.' : 'تم حفظ التعديلات وتنزيل نسخة PDF.');
+  } catch (error) {
+    console.error(error);
+    setStageStatus('');
+    showToast('تعذّر حفظ التعديلات.');
+  }
+}
+
+async function mergeFiles(files) {
+  if (files.length < 2) {
+    showToast('اختر ملفي PDF على الأقل للدمج.');
+    return;
+  }
+  try {
+    setStageStatus('جارٍ دمج الملفات…');
+    const { PDFDocument } = await getPdfLib();
+    const merged = await PDFDocument.create();
+    for (const file of files) {
+      const source = await PDFDocument.load(await file.arrayBuffer());
+      const pages = await merged.copyPages(source, source.getPageIndices());
+      pages.forEach((page) => merged.addPage(page));
+    }
+    const bytes = await merged.save();
+    const name = `${files.length}-ملفات-مدمجة.pdf`;
+    await showGeneratedPdf(bytes, name, { download: true });
+    showToast('تم دمج الملفات وتنزيل النسخة الجديدة.');
+  } catch (error) {
+    console.error(error);
+    setStageStatus('');
+    showToast(/encrypted|password/i.test(String(error)) ? 'تعذّر دمج ملف محمي بكلمة مرور.' : 'لم يكتمل الدمج. تأكد من أن الملفات صالحة.');
+  }
+}
+
+async function imagesToPdf(files) {
+  if (!files.length) return;
+  try {
+    setStageStatus('جارٍ تحويل الصور…');
+    const { PDFDocument } = await getPdfLib();
+    const result = await PDFDocument.create();
+    for (const file of files) {
+      const bytes = await file.arrayBuffer();
+      let image;
+      if (file.type === 'image/png' || /\.png$/i.test(file.name)) image = await result.embedPng(bytes);
+      else if (file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name)) image = await result.embedJpg(bytes);
+      else continue;
+      const maxWidth = 595.28;
+      const maxHeight = 841.89;
+      const factor = Math.min(maxWidth / image.width, maxHeight / image.height, 1);
+      const width = image.width * factor;
+      const height = image.height * factor;
+      const page = result.addPage([Math.max(width, 1), Math.max(height, 1)]);
+      page.drawImage(image, { x: 0, y: 0, width, height });
+    }
+    if (result.getPageCount() === 0) throw new Error('لم يتم العثور على صور PNG أو JPG.');
+    const bytes = await result.save();
+    const name = `${files.length}-صور.pdf`;
+    await showGeneratedPdf(bytes, name, { download: true });
+    showToast('تم إنشاء ملف PDF من الصور.');
+  } catch (error) {
+    console.error(error);
+    setStageStatus('');
+    showToast(error.message || 'تعذّر تحويل الصور إلى PDF.');
+  }
+}
+
+async function extractCurrentPage() {
+  if (!state.pdfDoc || !state.pdfBytes) return showToast('افتح ملف PDF أولًا.');
+  try {
+    const pageNumber = state.page;
+    setStageStatus('جارٍ تجهيز الصفحة…');
+    const { PDFDocument } = await getPdfLib();
+    const source = await PDFDocument.load(state.pdfBytes);
+    const output = await PDFDocument.create();
+    const [page] = await output.copyPages(source, [pageNumber - 1]);
+    output.addPage(page);
+    await burnAnnotations(output, new Map([[pageNumber, 0]]));
+    const bytes = await output.save();
+    const name = outputName(`صفحة-${pageNumber}`);
+    downloadBytes(bytes, name);
+    showToast(`تم تنزيل الصفحة ${pageNumber.toLocaleString('ar-EG')}.`);
+    setStageStatus('');
+  } catch (error) {
+    console.error(error);
+    setStageStatus('');
+    showToast('تعذّر حفظ الصفحة.');
+  }
+}
+
+function makeNotePng(text) {
+  const canvas = document.createElement('canvas');
+  const width = 1400;
+  const padding = 34;
+  const lineHeight = 54;
+  canvas.width = width;
+  const context = canvas.getContext('2d');
+  context.font = '600 36px "IBM Plex Sans Arabic", "Arial", sans-serif';
+  context.direction = 'rtl';
+  context.textAlign = 'right';
+  const rows = [];
+  for (const paragraph of text.split(/\n/)) {
+    let line = '';
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (line && context.measureText(candidate).width > width - (padding * 2)) {
+        rows.push(line);
+        line = word;
+      } else line = candidate;
+    }
+    rows.push(line || ' ');
+  }
+  canvas.height = Math.max(112, rows.length * lineHeight + padding * 2);
+  context.font = '600 36px "IBM Plex Sans Arabic", "Arial", sans-serif';
+  context.direction = 'rtl';
+  context.textAlign = 'right';
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = '#253b60';
+  rows.forEach((line, index) => context.fillText(line, width - padding, padding + 37 + (index * lineHeight)));
+  return canvas;
+}
+
+async function applyNote() {
+  if (!state.pdfDoc || !state.pdfBytes) return showToast('افتح ملف PDF أولًا.');
+  const text = $('#note-text').value.trim();
+  if (!text) return showToast('اكتب نص الملاحظة أولًا.');
+  try {
+    const pageNumber = state.page;
+    setStageStatus('جارٍ إضافة الملاحظة…');
+    const { PDFDocument } = await getPdfLib();
+    const output = await PDFDocument.load(state.pdfBytes);
+    await burnAnnotations(output);
+    const page = output.getPage(pageNumber - 1);
+    const { width, height } = page.getSize();
+    const canvas = makeNotePng(text);
+    const image = await output.embedPng(canvas.toDataURL('image/png'));
+    const drawWidth = width - 64;
+    const drawHeight = Math.min(height * 0.33, drawWidth * (image.height / image.width));
+    page.drawImage(image, { x: 32, y: 34, width: drawWidth, height: drawHeight });
+    const bytes = await output.save();
+    const name = outputName('ملاحظة');
+    $('#note-dialog').close();
+    $('#note-text').value = '';
+    await showGeneratedPdf(bytes, name, { startPage: pageNumber });
+    showToast('أُضيفت الملاحظة إلى نسخة جديدة.');
+  } catch (error) {
+    console.error(error);
+    setStageStatus('');
+    showToast('تعذّر إضافة الملاحظة إلى الملف.');
+  }
+}
+
+function getTrimmedSignature(canvas) {
+  const context = canvas.getContext('2d');
+  const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+  let left = width;
+  let right = 0;
+  let top = height;
+  let bottom = 0;
+  for (let y = 0; y < height; y += 2) {
+    for (let x = 0; x < width; x += 2) {
+      const alpha = data[((y * width) + x) * 4 + 3];
+      if (alpha > 16) {
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    }
+  }
+  if (right <= left || bottom <= top) return null;
+  const pad = 22;
+  left = Math.max(0, left - pad);
+  top = Math.max(0, top - pad);
+  right = Math.min(width, right + pad);
+  bottom = Math.min(height, bottom + pad);
+  const cropped = document.createElement('canvas');
+  cropped.width = right - left;
+  cropped.height = bottom - top;
+  cropped.getContext('2d').drawImage(canvas, left, top, cropped.width, cropped.height, 0, 0, cropped.width, cropped.height);
+  return cropped;
+}
+
+async function applySignature() {
+  if (!state.pdfDoc || !state.pdfBytes) return showToast('افتح ملف PDF أولًا.');
+  const canvas = $('#signature-pad');
+  const cropped = getTrimmedSignature(canvas);
+  if (!cropped || !state.signatureHasInk) return showToast('ارسم توقيعك داخل المساحة أولًا.');
+  try {
+    const pageNumber = state.page;
+    setStageStatus('جارٍ إضافة التوقيع…');
+    const { PDFDocument } = await getPdfLib();
+    const output = await PDFDocument.load(state.pdfBytes);
+    await burnAnnotations(output);
+    const page = output.getPage(pageNumber - 1);
+    const { width } = page.getSize();
+    const image = await output.embedPng(cropped.toDataURL('image/png'));
+    const drawWidth = Math.min(width * 0.42, 245);
+    const drawHeight = Math.min(82, drawWidth * (image.height / image.width));
+    page.drawImage(image, { x: (width - drawWidth) / 2, y: 44, width: drawWidth, height: drawHeight });
+    const bytes = await output.save();
+    const name = outputName('توقيع');
+    $('#signature-dialog').close();
+    await showGeneratedPdf(bytes, name, { startPage: pageNumber });
+    showToast('أُضيف التوقيع إلى نسخة جديدة.');
+  } catch (error) {
+    console.error(error);
+    setStageStatus('');
+    showToast('تعذّر إضافة التوقيع إلى الملف.');
+  }
+}
+
+function normalizeForSearch(value) {
+  return String(value).toLocaleLowerCase('ar-EG').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').trim();
+}
+
+async function textForPage(pageNumber) {
+  if (state.textCache.has(pageNumber)) return state.textCache.get(pageNumber);
+  const page = await state.pdfDoc.getPage(pageNumber);
+  const content = await page.getTextContent();
+  const text = content.items.map((item) => item.str || '').join(' ');
+  state.textCache.set(pageNumber, text);
+  return text;
+}
+
+async function searchDocument(fromStart = false) {
+  if (!state.pdfDoc) return;
+  const query = normalizeForSearch($('#search-input').value);
+  if (!query) {
+    state.searchMatches = [];
+    $('#search-status').textContent = '';
+    return;
+  }
+  try {
+    $('#search-status').textContent = 'جارٍ البحث…';
+    const matches = [];
+    for (let page = 1; page <= state.pageCount; page++) {
+      if (normalizeForSearch(await textForPage(page)).includes(query)) matches.push(page);
+    }
+    state.searchMatches = matches;
+    if (!matches.length) {
+      state.searchIndex = -1;
+      $('#search-status').textContent = 'لا توجد نتائج';
+      return;
+    }
+    if (fromStart || state.searchIndex < 0) {
+      const current = matches.findIndex((page) => page >= state.page);
+      state.searchIndex = current < 0 ? 0 : current;
+    } else state.searchIndex = (state.searchIndex + 1) % matches.length;
+    const matchPage = matches[state.searchIndex];
+    $('#search-status').textContent = `${(state.searchIndex + 1).toLocaleString('ar-EG')} من ${matches.length.toLocaleString('ar-EG')} صفحات`;
+    changePage(matchPage);
+  } catch (error) {
+    console.error(error);
+    $('#search-status').textContent = 'تعذّر قراءة النص';
+    showToast('لم نتمكن من البحث في هذا الملف.');
+  }
+}
+
+function moveSearch(direction) {
+  if (!state.searchMatches.length) return searchDocument(true);
+  state.searchIndex = (state.searchIndex + direction + state.searchMatches.length) % state.searchMatches.length;
+  const page = state.searchMatches[state.searchIndex];
+  $('#search-status').textContent = `${(state.searchIndex + 1).toLocaleString('ar-EG')} من ${state.searchMatches.length.toLocaleString('ar-EG')} صفحات`;
+  changePage(page);
+}
+
+function openModal(id) {
+  if (!state.pdfDoc) {
+    showToast('افتح ملف PDF أولًا لاستخدام هذه الأداة.');
+    $('#pdf-picker').click();
+    return;
+  }
+  if (id === 'note-dialog') $('#note-page-label').textContent = state.page.toLocaleString('ar-EG');
+  if (id === 'signature-dialog') {
+    $('#signature-page-label').textContent = state.page.toLocaleString('ar-EG');
+    clearSignature();
+  }
+  $( `#${id}` ).showModal();
+}
+
+function applyPlacedText() {
+  const text = $('#placed-text').value.trim();
+  if (!text) return showToast('اكتب النص أولًا.');
+  if (!state.pendingTextPoint) return showToast('اضغط على الصفحة لاختيار مكان النص.');
+  const pageNumber = state.pendingTextPage || state.page;
+  pageAnnotationList(pageNumber).push({
+    type: 'text',
+    text,
+    x: state.pendingTextPoint.x,
+    y: state.pendingTextPoint.y,
+    size: Number($('#placed-text-size').value) || 16,
+    color: $('#placed-text-color').value || '#243957',
+  });
+  $('#text-dialog').close();
+  $('#placed-text').value = '';
+  state.pendingTextPoint = null;
+  state.pendingTextPage = null;
+  redrawPageAnnotations(pageNumber);
+  updateAnnotationControls();
+  showToast('أُضيف النص. اضغط «حفظ التعديلات» لإضافته إلى PDF.');
+}
+
+function applyTheme(theme) {
+  const selected = theme === 'dark' ? 'dark' : 'light';
+  document.body.dataset.theme = selected;
+  const button = $('#theme-toggle');
+  if (button) {
+    const dark = selected === 'dark';
+    button.textContent = dark ? '☼' : '☾';
+    button.title = dark ? 'الوضع الفاتح' : 'الوضع الداكن';
+    button.setAttribute('aria-label', dark ? 'التبديل إلى الوضع الفاتح' : 'التبديل إلى الوضع الداكن');
+    button.setAttribute('aria-pressed', dark ? 'true' : 'false');
+  }
+  try { localStorage.setItem('waraqa-theme', selected); } catch { /* Theme still works for this page. */ }
+}
+
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await $('#reader-view').requestFullscreen();
+  } catch (error) {
+    console.error(error);
+    showToast('لم يتمكن المتصفح من تفعيل ملء الشاشة.');
+  }
+}
+
+function clearSignature() {
+  const canvas = $('#signature-pad');
+  canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+  state.signatureHasInk = false;
+}
+
+function handleTool(tool) {
+  if (tool === 'open') return $('#pdf-picker').click();
+  if (tool === 'merge') return $('#merge-picker').click();
+  if (tool === 'images') return $('#image-picker').click();
+  if (tool === 'sign') return openModal('signature-dialog');
+  if (tool === 'note') return openModal('note-dialog');
+  if (tool === 'extract') return extractCurrentPage();
+}
+
+function openFilePicker() { $('#pdf-picker').click(); }
+
+function wireSignaturePad() {
+  const canvas = $('#signature-pad');
+  const context = canvas.getContext('2d');
+  context.lineWidth = 7;
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  context.strokeStyle = '#283f6c';
+  const point = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
+    };
+  };
+  canvas.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    canvas.setPointerCapture(event.pointerId);
+    state.drawing = true;
+    const p = point(event);
+    context.beginPath();
+    context.moveTo(p.x, p.y);
+    context.lineTo(p.x + 0.01, p.y + 0.01);
+    context.stroke();
+    state.signatureHasInk = true;
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (!state.drawing) return;
+    const p = point(event);
+    context.lineTo(p.x, p.y);
+    context.stroke();
+  });
+  const finish = () => { state.drawing = false; };
+  canvas.addEventListener('pointerup', finish);
+  canvas.addEventListener('pointercancel', finish);
+  canvas.addEventListener('lostpointercapture', finish);
+}
+
+function wireEvents() {
+  $('#sidebar-open').addEventListener('click', openFilePicker);
+  $('#top-open').addEventListener('click', openFilePicker);
+  $('#hero-open').addEventListener('click', openFilePicker);
+  $$('[data-view]').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
+  $$('.tool-card').forEach((button) => button.addEventListener('click', () => handleTool(button.dataset.tool)));
+  $('#tools-grid-secondary').innerHTML = $('#tools-grid').innerHTML;
+  $$('#tools-grid-secondary .tool-card').forEach((button) => button.addEventListener('click', () => handleTool(button.dataset.tool)));
+
+  $('#pdf-picker').addEventListener('change', (event) => {
+    const file = event.target.files?.[0];
+    if (file) openFile(file);
+    event.target.value = '';
+  });
+  $('#merge-picker').addEventListener('change', (event) => {
+    const files = [...(event.target.files || [])];
+    if (files.length) mergeFiles(files);
+    event.target.value = '';
+  });
+  $('#image-picker').addEventListener('change', (event) => {
+    const files = [...(event.target.files || [])];
+    if (files.length) imagesToPdf(files);
+    event.target.value = '';
   });
 
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./service-worker.js?v=3', { scope: './' }).catch(() => {
-        // The editor still runs online when the browser blocks offline storage.
-      });
-    }, { once: true });
-  }
-})();
+  $('#prev-page').addEventListener('click', () => changePage(state.page - 1));
+  $('#next-page').addEventListener('click', () => changePage(state.page + 1));
+  $('#page-number').addEventListener('change', (event) => changePage(event.target.value));
+  $('#page-number').addEventListener('keydown', (event) => { if (event.key === 'Enter') event.target.blur(); });
+  $('#zoom-out').addEventListener('click', () => changeZoom(-0.1));
+  $('#zoom-in').addEventListener('click', () => changeZoom(0.1));
+  $('#zoom-value').addEventListener('click', fitPage);
+  $('#fit-page').addEventListener('click', fitPage);
+  $('#rotate-page').addEventListener('click', () => {
+    state.rotation = (state.rotation + 90) % 360;
+    if (state.autoFit) fitPage();
+    else rerenderVisiblePages();
+  });
+  $('#save-page').addEventListener('click', extractCurrentPage);
+  $('#save-annotations').addEventListener('click', () => saveAnnotations({ download: true }));
+  $('#download-pdf').addEventListener('click', () => {
+    if (state.annotations.size) saveAnnotations({ download: true });
+    else if (state.pdfBytes) downloadBytes(state.pdfBytes, state.currentName);
+    else showToast('افتح ملف PDF أولًا.');
+  });
+  $('#draw-tool').addEventListener('click', () => setActiveTool('draw'));
+  $('#highlight-tool').addEventListener('click', () => setActiveTool('highlight'));
+  $('#text-tool').addEventListener('click', () => setActiveTool('text'));
+  $('#erase-tool').addEventListener('click', () => setActiveTool('erase'));
+  $('#shape-assist').addEventListener('click', () => {
+    state.shapeAssist = !state.shapeAssist;
+    updateAnnotationControls();
+    showToast(state.shapeAssist ? 'ضبط الأشكال مفعّل.' : 'ضبط الأشكال متوقف؛ الرسم سيبقى حرًا.');
+  });
+  $('#annotation-color').addEventListener('input', (event) => {
+    const colorTool = state.activeTool === 'highlight' ? 'highlight' : 'draw';
+    state.colors[colorTool] = event.target.value;
+  });
+  $('#apply-placed-text').addEventListener('click', applyPlacedText);
+  $('#placed-text').addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') applyPlacedText(); });
+  $('#theme-toggle').addEventListener('click', () => applyTheme(document.body.dataset.theme === 'dark' ? 'light' : 'dark'));
+  $('#fullscreen-toggle').addEventListener('click', toggleFullscreen);
+  document.addEventListener('fullscreenchange', () => {
+    const active = Boolean(document.fullscreenElement);
+    $('#fullscreen-toggle').setAttribute('aria-pressed', active ? 'true' : 'false');
+    $('#fullscreen-toggle').title = active ? 'الخروج من ملء الشاشة' : 'ملء الشاشة';
+  });
+  $('#add-note').addEventListener('click', () => openModal('note-dialog'));
+  $('#add-signature').addEventListener('click', () => openModal('signature-dialog'));
+  $('#apply-note').addEventListener('click', applyNote);
+  $('#apply-signature').addEventListener('click', applySignature);
+  $('#clear-signature').addEventListener('click', clearSignature);
+  $$('[data-close-dialog]').forEach((button) => button.addEventListener('click', () => $(`#${button.dataset.closeDialog}`).close()));
+  $('#print-pdf').addEventListener('click', async () => {
+    if (state.annotations.size) await saveAnnotations({ download: false });
+    window.print();
+  });
+  $('#close-reader').addEventListener('click', () => setView('home'));
+  $('#search-toggle').addEventListener('click', () => {
+    $('#search-bar').hidden = !$('#search-bar').hidden;
+    if (!$('#search-bar').hidden) $('#search-input').focus();
+  });
+  $('#search-close').addEventListener('click', () => { $('#search-bar').hidden = true; $('#search-input').value = ''; $('#search-status').textContent = ''; });
+  $('#search-next').addEventListener('click', () => moveSearch(1));
+  $('#search-prev').addEventListener('click', () => moveSearch(-1));
+  $('#search-input').addEventListener('keydown', (event) => { if (event.key === 'Enter') searchDocument(true); });
+
+  const dropZone = $('#drop-zone');
+  for (const type of ['dragenter', 'dragover']) dropZone.addEventListener(type, (event) => { event.preventDefault(); dropZone.classList.add('drag-active'); });
+  for (const type of ['dragleave', 'drop']) dropZone.addEventListener(type, (event) => { event.preventDefault(); dropZone.classList.remove('drag-active'); });
+  dropZone.addEventListener('drop', (event) => {
+    const file = [...(event.dataTransfer?.files || [])].find((entry) => entry.type === 'application/pdf' || entry.name.toLowerCase().endsWith('.pdf'));
+    if (file) openFile(file);
+    else showToast('أفلت ملف PDF لفتحه.');
+  });
+  document.addEventListener('dragover', (event) => event.preventDefault());
+  document.addEventListener('drop', (event) => {
+    if (dropZone.contains(event.target)) return;
+    event.preventDefault();
+    const file = [...(event.dataTransfer?.files || [])].find((entry) => entry.type === 'application/pdf' || entry.name.toLowerCase().endsWith('.pdf'));
+    if (file) openFile(file);
+  });
+
+  window.addEventListener('keydown', (event) => {
+    const target = event.target;
+    const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable;
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o') { event.preventDefault(); openFilePicker(); return; }
+    if (typing || $('#reader-view').hidden || !state.pdfDoc) return;
+    if (event.key === 'ArrowRight' || event.key === 'PageDown') { event.preventDefault(); changePage(state.page + 1); }
+    if (event.key === 'ArrowLeft' || event.key === 'PageUp') { event.preventDefault(); changePage(state.page - 1); }
+    if (event.key === '+' || event.key === '=') changeZoom(0.1);
+    if (event.key === '-') changeZoom(-0.1);
+    if (event.key === 'Escape') setView('home');
+  });
+  window.addEventListener('resize', () => {
+    if (state.autoFit && state.pdfDoc && !$('#reader-view').hidden) fitPage();
+  });
+  $('#document-stage').addEventListener('scroll', scheduleCurrentPageUpdate, { passive: true });
+  wireZoomGestures();
+  wireSignaturePad();
+}
+
+wireEvents();
+renderRecent();
+try { applyTheme(localStorage.getItem('waraqa-theme') || 'light'); } catch { applyTheme('light'); }
+loadPdfJs().catch(() => { /* Keep the workspace usable; show the reason when a PDF is opened. */ });
